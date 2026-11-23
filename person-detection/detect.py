@@ -12,7 +12,11 @@ from tools.demo import Predictor
 
 
 # 1. Load YOLOX experiment configuration
-exp = get_exp("exps/default/yolox_nano.py", None)
+exp_file = YOLOX_DIR / "exps" / "default" / "yolox_nano.py"
+if not exp_file.exists():
+    exp_file = Path("exps/default/yolox_nano.py")
+
+exp = get_exp(str(exp_file), None)
 
 exp.test_conf = 0.25
 exp.nmsthre = 0.45
@@ -25,8 +29,12 @@ model.eval()
 
 
 # 3. Load pretrained weights
+model_path = Path(__file__).resolve().parent / "models" / "yolox_nano.pth"
+if not model_path.exists():
+    model_path = Path("../models/yolox_nano.pth")
+
 checkpoint = torch.load(
-    "../models/yolox_nano.pth",
+    str(model_path),
     map_location="cpu"
 )
 
@@ -43,7 +51,11 @@ predictor = Predictor(
 
 
 # 5. Read input image
-image = cv2.imread("../test_images/people.jpg")
+image_path = Path(__file__).resolve().parent / "test_images" / "people.jpg"
+if not image_path.exists():
+    image_path = Path("../test_images/people.jpg")
+
+image = cv2.imread(str(image_path))
 
 if image is None:
     raise FileNotFoundError("Input image not found!")
@@ -99,7 +111,11 @@ if outputs[0] is not None:
 
 
 # 8. Save output
-cv2.imwrite("../outputs/detected_people.jpg", image)
+output_path = Path(__file__).resolve().parent / "outputs" / "detected_people.jpg"
+if not output_path.parent.exists():
+    output_path = Path("../outputs/detected_people.jpg")
+
+cv2.imwrite(str(output_path), image)
 
 print("Person detection completed!")
 print("Output saved successfully!")

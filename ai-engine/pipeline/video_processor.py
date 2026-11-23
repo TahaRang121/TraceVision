@@ -77,9 +77,11 @@ class VideoProcessor:
         model = self.exp.get_model()
         model.eval()
 
-        weights_path = ROOT_DIR / "person-tracking" / "models" / "yolox_nano.pth"
+        weights_path = ROOT_DIR / "person-detection" / "models" / "yolox_nano.pth"
         if not weights_path.exists():
-            weights_path = ROOT_DIR / "person-detection" / "models" / "yolox_nano.pth"
+            weights_path = ROOT_DIR / "person-tracking" / "models" / "yolox_nano.pth"
+        if not weights_path.exists():
+            weights_path = ROOT_DIR / "models" / "yolox_nano.pth"
 
         logger.info("Loading YOLOX-Nano checkpoint from: %s", weights_path)
         checkpoint = torch.load(str(weights_path), map_location=self.device)
