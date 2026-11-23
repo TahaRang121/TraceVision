@@ -78,7 +78,7 @@ flowchart TB
 
 ## 3. Component Descriptions
 
-### 3.1 Frontend — React.js 🔲 *PLANNED*
+### 3.1 Frontend — React.js ✅ *IMPLEMENTED*
 
 | Aspect | Detail |
 |---|---|
@@ -86,7 +86,7 @@ flowchart TB
 | **Key Features** | Drag-and-drop file upload, search progress indicator, video player with timestamp navigation, results gallery with similarity scores |
 | **Communication** | REST API calls to FastAPI backend (JSON over HTTP) |
 
-### 3.2 Backend — FastAPI 🔲 *PLANNED*
+### 3.2 Backend — FastAPI ✅ *IMPLEMENTED*
 
 | Aspect | Detail |
 |---|---|
@@ -94,40 +94,40 @@ flowchart TB
 | **Key Features** | File upload endpoint (multipart), async processing pipeline trigger, search endpoint, results endpoint |
 | **Communication** | Receives HTTP from frontend; invokes AI Engine as Python modules; queries PostgreSQL & Qdrant |
 
-### 3.3 AI Engine — Python 🟡 *PARTIALLY IMPLEMENTED*
+### 3.3 AI Engine — Python ✅ *IMPLEMENTED*
 
 The AI Engine is a multi-stage processing pipeline:
 
 | Stage | Model / Library | Status | Description |
 |---|---|---|---|
 | **Frame Extraction** | OpenCV (`cv2.VideoCapture`) | ✅ Implemented | Decodes video files and extracts frames at a configurable FPS |
-| **Person Detection** | YOLOX-Nano (416×416) | ✅ Implemented | Detects bounding boxes of people in each frame (`person-detection/` POC) |
+| **Person Detection** | YOLOX-Nano (416×416) | ✅ Implemented | Detects bounding boxes of people in each frame (`person-detection/models/yolox_nano.pth` canonical weights) |
 | **Person Tracking** | ByteTrack | ✅ Implemented | Assigns persistent tracking IDs across consecutive frames (`person-tracking/` POC) |
-| **Re-Identification** | OSNet (osnet_x1_0) | 🔲 Planned | Extracts 512-dim appearance embeddings for each tracked person crop |
+| **Re-Identification** | OSNet (`osnet_x1_0`) | ✅ Implemented | Extracts 512-dim appearance embeddings for each tracked person crop (`ai-engine/person_reid/`) |
 
-### 3.4 PostgreSQL Database 🔲 *PLANNED*
+### 3.4 PostgreSQL Database ✅ *IMPLEMENTED*
 
 | Aspect | Detail |
 |---|---|
 | **Role** | Persistent relational storage for structured metadata |
-| **Stores** | Video metadata (filename, duration, resolution, upload time), processing job status, track metadata (video_id, track_id, start/end frame, bounding boxes), search history, user sessions |
-| **Access** | SQLAlchemy ORM via FastAPI backend |
+| **Stores** | Video metadata (`videos`), processing job status (`processing_jobs`), track metadata (`detected_persons`), search queries (`search_requests`), and matched results (`search_results`) |
+| **Access** | SQLAlchemy ORM via FastAPI backend (port 5433 host / 5432 container) |
 
-### 3.5 Qdrant Vector Database 🔲 *PLANNED*
+### 3.5 Qdrant Vector Database ✅ *IMPLEMENTED*
 
 | Aspect | Detail |
 |---|---|
 | **Role** | High-performance vector similarity search engine |
-| **Stores** | 512-dimensional OSNet appearance embeddings, indexed by track ID |
+| **Stores** | 512-dimensional OSNet appearance embeddings, indexed by track ID (`person_embeddings` collection) |
 | **Search** | Cosine similarity between query embedding and stored embeddings |
-| **Access** | Qdrant Python client via FastAPI backend |
+| **Access** | Qdrant Python client via FastAPI backend (port 6333) |
 
 ### 3.6 Local Filesystem
 
 | Aspect | Detail |
 |---|---|
 | **Role** | Stores uploaded video files and reference images |
-| **Structure** | `uploads/videos/`, `uploads/images/`, `outputs/` |
+| **Structure** | `uploads/videos/`, `uploads/references/`, `outputs/` |
 
 ---
 
@@ -150,37 +150,37 @@ The AI Engine is a multi-stage processing pipeline:
 
 | Component | Status | Evidence |
 |---|---|---|
-| YOLOX-Nano Person Detection | ✅ **Implemented** | `person-detection/detect.py`, `person-detection/detect_video.py` — tested on CPU & GPU (Colab Tesla T4) |
+| YOLOX-Nano Person Detection | ✅ **Implemented** | `person-detection/detect.py`, `person-detection/detect_video.py` — canonical weights at `person-detection/models/yolox_nano.pth` |
 | ByteTrack Person Tracking | ✅ **Implemented** | `person-tracking/demo_track.py` — persistent ID assignment with Kalman filter + IoU |
-| OpenCV Frame Extraction | ✅ **Implemented** | Used within detection & tracking POCs |
-| OSNet Re-ID / Embeddings | 🔲 **Planned** | Model selected: `osnet_x1_0`, 512-dim output, 256×128 input |
-| FastAPI Backend & REST API | 🔲 **Planned** | — |
-| React.js Frontend | 🔲 **Planned** | — |
-| PostgreSQL Database | 🔲 **Planned** | — |
-| Qdrant Vector Database | 🔲 **Planned** | — |
-| Full Integrated Pipeline | 🔲 **Planned** | Individual stages proven; end-to-end integration pending |
+| OpenCV Frame Extraction | ✅ **Implemented** | Used within detection & tracking POCs and backend video service |
+| OSNet Re-ID / Embeddings | ✅ **Implemented** | `ai-engine/person_reid/feature_extractor.py` — `osnet_x1_0`, 512-dim L2-normalized vectors |
+| FastAPI Backend & REST API | ✅ **Implemented** | `backend/app/main.py`, routers `/api/videos`, `/api/search`, `/api/jobs` |
+| React.js Frontend | ✅ **Implemented** | `frontend/src/` — React 18 SPA with Vite, dark forensic dashboard |
+| PostgreSQL Database | ✅ **Implemented** | `database/postgres/schema.sql` — 6 relational tables, Docker Compose port 5433:5432 |
+| Qdrant Vector Database | ✅ **Implemented** | `ai-engine/embeddings/embedding_store.py` — `person_embeddings` collection, port 6333 |
+| Full Integrated Pipeline | ✅ **Implemented** | `ai-engine/pipeline/video_processor.py`, `query_processor.py` — verified end-to-end |
 
 ---
 
-## 6. Deployment Architecture (Planned)
+## 6. Deployment Architecture
 
 ```mermaid
 flowchart LR
-    subgraph DEV["Development Environment"]
-        R["React Dev Server\n:3000"]
-        F["FastAPI Server\n:8000"]
-        P["PostgreSQL\n:5432"]
-        Q["Qdrant\n:6333"]
+    subgraph DEPLOY["Development & Docker Compose Environment"]
+        R["React Frontend\n:3000 / :5173"]
+        F["FastAPI Backend\n:8000"]
+        P["PostgreSQL\n:5433 (host) / :5432 (container)"]
+        Q["Qdrant Vector DB\n:6333"]
     end
 
-    R -->|"API proxy"| F
+    R -->|"REST API / Proxy"| F
     F --> P
     F --> Q
 
-    style DEV fill:#fafafa,stroke:#424242,stroke-width:2px
+    style DEPLOY fill:#fafafa,stroke:#424242,stroke-width:2px
 ```
 
-All services run locally during development. Future production deployment may use Docker Compose for containerization.
+Services can run locally or via multi-container Docker Compose (`docker-compose.yml`).
 
 ---
 

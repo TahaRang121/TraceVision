@@ -62,14 +62,13 @@ TraceVision-POCs/
 ├── README.md                          # Master project documentation
 │
 ├── person-detection/                  # [POC 1] Existing YOLOX-Nano Person Detection POC
-│   ├── models/yolox_nano.pth
+│   ├── models/yolox_nano.pth          # Canonical YOLOX-Nano model weights
 │   ├── detect.py                     # Image detection script
 │   ├── detect_video.py               # Video detection script
 │   └── README.md
 │
 ├── person-tracking/                   # [POC 2] Existing ByteTrack Person Tracking POC
-│   ├── models/yolox_nano.pth
-│   ├── third_party/ByteTrack/        # ByteTrack core library
+│   ├── third_party/ByteTrack/        # ByteTrack core library (uses canonical model weights)
 │   └── outputs/
 │
 ├── frontend/                          # React.js Single Page Application

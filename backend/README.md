@@ -69,9 +69,9 @@ backend/
 ## 4. Setup and Installation
 
 ### Prerequisites
-- Python 3.10+
-- PostgreSQL 14+ (optional for API testing; defaults to `localhost:5432`)
-- Qdrant (Docker or standalone on `localhost:6333`)
+- Python 3.10+ (Verified on Python 3.13)
+- PostgreSQL 14+ (Docker Compose mapped to `localhost:5433` or native on `localhost:5432`)
+- Qdrant (Docker Compose or standalone on `localhost:6333`)
 
 ### Step 1: Create Virtual Environment
 ```bash
@@ -89,11 +89,12 @@ pip install -r requirements.txt
 ### Step 3: Configure Environment
 Create a `.env` file in the `backend/` directory or rely on defaults in `app/config.py`:
 ```env
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/tracevision
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/tracevision
 QDRANT_HOST=localhost
 QDRANT_PORT=6333
 UPLOAD_DIR=F:\TraceVision-POCs\uploads
 ```
+*(Note: Use port `5433` when connecting to the Docker Compose PostgreSQL container from the host machine, or port `5432` when running inside the Docker network or against standard native PostgreSQL).*
 
 ### Step 4: Run the Development Server
 ```bash
@@ -110,7 +111,7 @@ Access the interactive Swagger API documentation at:
 | Feature | Current State | Target State |
 | :--- | :--- | :--- |
 | Video Upload & Storage | ✅ Fully Implemented (OpenCV metadata extraction) | Cloud storage / MinIO integration |
-| PostgreSQL Models | ✅ Fully Implemented (SQLAlchemy 2.0 async) | Alembic automated migrations |
-| REST Endpoints | ✅ Fully Implemented (/videos, /search, /jobs) | Auth / JWT protection |
-| AI Pipeline Trigger | 🔲 Hooked via `ProcessingService` (placeholder) | Celery / Redis background worker queue |
-| Qdrant Search | 🔲 Architecture ready, mock results returned | Live OSNet vector search query |
+| PostgreSQL Models | ✅ Fully Implemented (SQLAlchemy 2.0 async, 6 tables) | Alembic automated migrations |
+| REST Endpoints | ✅ Fully Implemented (/api/videos, /api/search, /api/jobs) | Auth / JWT protection |
+| AI Pipeline Trigger | ✅ Operational via `ai-engine/pipeline/video_processor.py` | Distributed Celery / Redis worker queue |
+| Qdrant Search | ✅ Fully Implemented (live OSNet 512-dim cosine search) | Multi-node clustered Qdrant deployment |

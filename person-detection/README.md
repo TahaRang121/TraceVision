@@ -48,11 +48,15 @@ YOLOX-Nano is a lightweight object detection model suitable for resource-constra
 
 For this POC, we use pretrained weights rather than training the model from scratch.
 
+> [!NOTE]
+> **Canonical Model Weights:** `person-detection/models/yolox_nano.pth` is the **canonical** weights file for the entire TraceVision project. During Phase 2 consolidation, redundant duplicates in `person-tracking/models/` and `person-tracking/third_party/ByteTrack/models/` were removed. All components (detection POC, tracking POC, and AI Engine) reference this single canonical file.
+
 ### Configuration
 
 | Parameter            | Value      |
 | -------------------- | ---------- |
 | Model                | YOLOX-Nano |
+| Model Path           | `person-detection/models/yolox_nano.pth` (Canonical) |
 | Input Size           | 416 × 416  |
 | Confidence Threshold | 0.25       |
 | NMS Threshold        | 0.45       |
@@ -67,7 +71,7 @@ The model uses the COCO dataset's class mapping, where class ID `0` represents a
 person-detection/
 │
 ├── models/
-│   └── yolox_nano.pth
+│   └── yolox_nano.pth              # Canonical YOLOX-Nano weights (7.34 MB)
 │
 ├── test_images/
 │   └── people.jpg
@@ -76,14 +80,15 @@ person-detection/
 │   └── 6387-191695740_medium.mp4
 │
 ├── outputs/
-│   ├── detected_people.jpg
-│   └── detected_video.mp4
+│   ├── demo/
+│   │   └── detected_video.mp4      # Verified reference output video
+│   └── detected_people.jpg         # Annotated detection result
 │
 ├── YOLOX/
 │   └── YOLOX source repository
 │
-├── detect.py
-├── detect_video.py
+├── detect.py                       # Image detection script (directory-independent)
+├── detect_video.py                 # Video detection script
 └── README.md
 ```
 
@@ -124,9 +129,9 @@ cd YOLOX
 pip install -e . --no-deps
 ```
 
-### Step 4: Download pretrained weights
+### Step 4: Pretrained weights
 
-Download the YOLOX-Nano pretrained checkpoint and place it inside:
+The canonical YOLOX-Nano pretrained checkpoint is placed inside:
 
 ```text
 models/yolox_nano.pth
@@ -136,13 +141,19 @@ models/yolox_nano.pth
 
 ### Image Detection
 
-Run from the project root:
+`detect.py` uses robust path resolution based on `Path(__file__).resolve().parent`. It can be run directly from within `person-detection/` or from the repository root:
 
+From `person-detection/`:
 ```bash
 python detect.py
 ```
 
-The script processes the input image and saves the annotated result inside the `outputs/` directory.
+Or from project root:
+```bash
+python person-detection/detect.py
+```
+
+The script processes the input image and saves the annotated result inside `outputs/`.
 
 ### Video Detection
 

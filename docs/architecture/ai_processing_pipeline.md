@@ -93,6 +93,7 @@ flowchart LR
 | Property | Value |
 |---|---|
 | **Model** | YOLOX-Nano |
+| **Model Weights** | `person-detection/models/yolox_nano.pth` (canonical weights across the project) |
 | **Input Size** | 416 × 416 pixels |
 | **Parameters** | 0.91M |
 | **Output** | List of bounding boxes: `[x1, y1, x2, y2, confidence, class_id]` |
@@ -129,19 +130,20 @@ This produces consistent `track_id`s across frames — the same person retains t
 
 ---
 
-### Stage 4: Person Cropping 🔲 *PLANNED*
+### Stage 4: Person Cropping ✅ *IMPLEMENTED*
 
 | Property | Value |
 |---|---|
 | **Input** | Original frame + bounding box `[x1, y1, x2, y2]` |
 | **Output** | Cropped and resized person image (256 × 128 × 3, RGB) |
 | **Preprocessing** | Crop bbox from frame → Resize to 256×128 → Normalize (ImageNet mean/std) |
+| **Module** | `ai-engine/pipeline/video_processor.py` |
 
 **How it works:** For each tracked detection, the bounding box region is cropped from the original-resolution frame (not the 416×416 detection input). The crop is resized to 256×128 (height × width) to match OSNet's expected input size, then normalized using ImageNet statistics.
 
 ---
 
-### Stage 5: Feature Extraction (Re-ID) 🔲 *PLANNED*
+### Stage 5: Feature Extraction (Re-ID) ✅ *IMPLEMENTED*
 
 | Property | Value |
 |---|---|
@@ -151,7 +153,7 @@ This produces consistent `track_id`s across frames — the same person retains t
 | **Output** | 512-dimensional L2-normalized embedding vector |
 | **Pretraining** | ImageNet |
 | **Fine-tuning Data** | Person re-identification datasets (Market-1501, DukeMTMC-reID, etc.) |
-| **Framework** | PyTorch (via `torchreid` library) |
+| **Framework** | PyTorch (via `torchreid` library in `ai-engine/person_reid/feature_extractor.py`) |
 
 **How it works:** OSNet (Omni-Scale Network) is specifically designed for person re-identification. Its omni-scale residual blocks capture features at multiple spatial scales simultaneously — from fine-grained details (clothing texture, accessories) to coarse-level features (body shape, posture). The unified aggregation gate learns to dynamically combine these scales.
 
@@ -159,13 +161,14 @@ Each person crop is passed through the network, producing a 512-dimensional embe
 
 ---
 
-### Stage 6: Track Aggregation 🔲 *PLANNED*
+### Stage 6: Track Aggregation ✅ *IMPLEMENTED*
 
 | Property | Value |
 |---|---|
 | **Input** | Multiple embeddings from the same `track_id` across frames |
 | **Output** | Single representative embedding per track |
 | **Strategy** | Mean aggregation of all frame-level embeddings for the same track |
+| **Module** | `ai-engine/pipeline/video_processor.py` |
 
 **How it works:** A single person track may span dozens or hundreds of frames. Rather than storing an embedding per frame, all embeddings for the same `track_id` are averaged into one representative vector. This reduces storage, speeds up search, and produces a more robust representation by smoothing out per-frame variations (pose changes, partial occlusions).
 

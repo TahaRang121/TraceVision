@@ -58,6 +58,7 @@ ai-engine/
 - **Confidence Threshold:** 0.25
 - **NMS Threshold:** 0.45
 - **Class Filter:** Class ID 0 (Person)
+- **Model Checkpoint:** `person-detection/models/yolox_nano.pth` (canonical weights across the project)
 - **Role:** Detects bounding boxes for every person in a frame. Developed and verified in `person-detection/`.
 
 ### B. Tracking: ByteTrack

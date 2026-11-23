@@ -28,37 +28,36 @@ flowchart TD
     end
 
     subgraph FRONTEND["🖥️ React Frontend"]
-        UPLOAD_FORM["Upload Form"]
-        SEARCH_FORM["Search Form"]
-        RESULTS_VIEW["Results View"]
+        UPLOAD_FORM["Video Upload Panel"]
+        SEARCH_FORM["Target Search Panel"]
+        RESULTS_VIEW["Results Gallery & Player"]
     end
 
     subgraph BACKEND["⚙️ FastAPI Backend"]
-        UPLOAD_EP["POST /api/upload"]
+        UPLOAD_EP["POST /api/videos/upload"]
         SEARCH_EP["POST /api/search"]
-        RESULTS_EP["GET /api/results"]
-        JOB_MANAGER["Job Manager"]
+        RESULTS_EP["GET /api/search/{id}/results"]
+        JOB_MANAGER["Job Processing Manager"]
     end
 
     subgraph AI_ENGINE["🤖 AI Engine"]
         FRAME_EXT["Frame Extractor"]
-        DETECTOR["Person Detector"]
-        TRACKER["Person Tracker"]
+        DETECTOR["Person Detector\n(YOLOX-Nano canonical)"]
+        TRACKER["Person Tracker\n(ByteTrack)"]
         CROPPER["Person Cropper"]
-        EMBEDDING_GEN["Embedding Generator"]
+        EMBEDDING_GEN["Embedding Generator\n(OSNet 512-dim)"]
     end
 
     subgraph STORAGE["🗄️ Storage"]
-        FS["📂 Filesystem\nuploads/videos/\nuploads/images/"]
-        PG["🐘 PostgreSQL\nvideos, jobs,\ntracks tables"]
+        FS["📂 Filesystem\nuploads/videos/\nuploads/references/"]
+        PG["🐘 PostgreSQL\nvideos, processing_jobs,\ndetected_persons, search_results"]
         QD["🔷 Qdrant\nperson_embeddings\ncollection"]
     end
 
     %% Upload flow
     VID -->|"multipart/form-data"| UPLOAD_FORM
-    IMG -->|"multipart/form-data"| UPLOAD_FORM
     UPLOAD_FORM -->|"HTTP POST\nmultipart/form-data"| UPLOAD_EP
-    UPLOAD_EP -->|"Binary file write"| FS
+    UPLOAD_EP -->|"Binary file write (uploads/videos/)"| FS
     UPLOAD_EP -->|"SQL INSERT\n{filename, path, size, duration}"| PG
     UPLOAD_EP -->|"Trigger async"| JOB_MANAGER
 
@@ -72,17 +71,20 @@ flowchart TD
     EMBEDDING_GEN -->|"SQL INSERT\n{video_id, track_id,\nstart_time, end_time, bboxes}"| PG
 
     %% Search flow
-    SEARCH_FORM -->|"HTTP POST\nreference image"| SEARCH_EP
+    IMG -->|"multipart/form-data"| SEARCH_FORM
+    SEARCH_FORM -->|"HTTP POST\nreference photo"| SEARCH_EP
+    SEARCH_EP -->|"Save photo (uploads/references/)"| FS
+    SEARCH_EP -->|"SQL INSERT search_requests"| PG
     SEARCH_EP -->|"image_path"| EMBEDDING_GEN
     EMBEDDING_GEN -->|"query vector\n(512,) float32"| SEARCH_EP
     SEARCH_EP -->|"Vector search\n{query, top_k, threshold}"| QD
-    QD -->|"matched IDs +\nsimilarity scores"| SEARCH_EP
-    SEARCH_EP -->|"SQL SELECT\nWHERE track_id IN (...)"| PG
+    QD -->|"matched point IDs +\nsimilarity scores"| SEARCH_EP
+    SEARCH_EP -->|"SQL INSERT search_results\n& SELECT detected_persons"| PG
     PG -->|"track metadata\n{video_id, timestamps, bboxes}"| SEARCH_EP
 
     %% Results flow
     SEARCH_EP -->|"JSON response"| RESULTS_VIEW
-    RESULTS_VIEW -->|"HTTP GET\n/api/video/{id}"| FS
+    RESULTS_VIEW -->|"HTTP GET\n/api/videos/{id}/stream"| FS
 
     style USER fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
     style FRONTEND fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
@@ -106,19 +108,20 @@ flowchart TD
 
 | Endpoint | Direction | Format | Payload |
 |---|---|---|---|
-| `POST /api/upload` | Request | `multipart/form-data` | `video: File`, `reference_image: File` |
-| `POST /api/upload` | Response | `application/json` | `{"job_id": "uuid", "status": "queued"}` |
-| `GET /api/jobs/{id}` | Response | `application/json` | `{"job_id": "uuid", "status": "processing", "progress": 0.45}` |
-| `POST /api/search` | Request | `multipart/form-data` | `reference_image: File` |
-| `POST /api/search` | Response | `application/json` | `{"search_id": "uuid", "matches": [...]}` |
-| `GET /api/video/{id}` | Response | `video/mp4` | Binary video stream |
+| `POST /api/videos/upload` | Request | `multipart/form-data` | `file: UploadFile` |
+| `POST /api/videos/upload` | Response | `application/json` | `{"video_id": "uuid", "job_id": "uuid", "status": "pending"}` |
+| `GET /api/jobs/{id}` | Response | `application/json` | `{"id": "uuid", "status": "completed", "total_frames_processed": 500, "persons_detected": 12}` |
+| `POST /api/search` | Request | `multipart/form-data` | `file: UploadFile` (reference photo) |
+| `POST /api/search` | Response | `application/json` | `{"search_id": "uuid", "status": "pending"}` |
+| `GET /api/search/{id}/results` | Response | `application/json` | `{"search_id": "uuid", "matches": [...]}` |
+| `GET /api/videos/{id}/stream` | Response | `video/mp4` | Binary video stream |
 
 ### 3.3 Backend → Filesystem
 
 | Operation | Data Written | Location |
 |---|---|---|
 | Save uploaded video | Raw video bytes | `uploads/videos/{uuid}.mp4` |
-| Save reference image | Raw image bytes | `uploads/images/{uuid}.jpg` |
+| Save reference photo | Raw image bytes | `uploads/references/{uuid}.jpg` |
 
 ### 3.4 Backend ↔ PostgreSQL
 
@@ -126,48 +129,82 @@ flowchart TD
 
 ```mermaid
 erDiagram
-    VIDEOS {
+    users {
         uuid id PK
+        string username UK
+        string email UK
+        timestamp created_at
+    }
+
+    videos {
+        uuid id PK
+        uuid user_id FK
         string filename
         string file_path
         int file_size_bytes
         float duration_seconds
         int width
         int height
-        int fps
+        float fps
         timestamp uploaded_at
     }
 
-    JOBS {
+    processing_jobs {
         uuid id PK
         uuid video_id FK
         string status
-        float progress
+        int total_frames_processed
+        int persons_detected
         timestamp created_at
         timestamp completed_at
     }
 
-    TRACKS {
+    detected_persons {
         uuid id PK
+        uuid processing_job_id FK
         uuid video_id FK
         int track_id
-        int start_frame
-        int end_frame
-        float start_time
-        float end_time
-        json bounding_boxes
+        int first_frame
+        int last_frame
+        float first_timestamp
+        float last_timestamp
+        float avg_confidence
         timestamp created_at
     }
 
-    SEARCHES {
+    search_requests {
         uuid id PK
+        uuid user_id FK
         string reference_image_path
-        json results
-        timestamp searched_at
+        string status
+        timestamp created_at
+        timestamp completed_at
     }
 
-    VIDEOS ||--o{ JOBS : "has"
-    VIDEOS ||--o{ TRACKS : "contains"
+    search_results {
+        uuid id PK
+        uuid search_request_id FK
+        uuid detected_person_id FK
+        uuid video_id FK
+        float similarity_score
+        int rank
+        int matched_frame
+        float matched_timestamp
+        int bbox_x1
+        int bbox_y1
+        int bbox_x2
+        int bbox_y2
+        timestamp created_at
+    }
+
+    users ||--o{ videos : "uploads"
+    users ||--o{ search_requests : "initiates"
+    videos ||--o{ processing_jobs : "processed by"
+    videos ||--o{ detected_persons : "contains"
+    processing_jobs ||--o{ detected_persons : "produces"
+    search_requests ||--o{ search_results : "returns"
+    detected_persons ||--o{ search_results : "matched in"
+    videos ||--o{ search_results : "referenced by"
 ```
 
 ### 3.5 AI Engine Internal Data Flow
@@ -180,7 +217,7 @@ erDiagram
 | Cropper | OSNet | Normalized person crop | `(256, 128, 3)` float32, ImageNet normalized |
 | OSNet | Aggregator | Embedding vector | `(512,)` float32, L2-normalized |
 | Aggregator | Qdrant | Mean embedding + metadata | `(512,)` float32 + payload dict |
-| Aggregator | PostgreSQL | Track record | Dict: `{video_id, track_id, start_time, end_time, bboxes}` |
+| Aggregator | PostgreSQL | Track record | Dict: `{video_id, track_id, first_timestamp, last_timestamp, avg_confidence}` |
 
 ### 3.6 Backend ↔ Qdrant
 
@@ -197,14 +234,15 @@ erDiagram
 flowchart LR
     subgraph FS["📂 Local Filesystem"]
         V["uploads/videos/\n*.mp4, *.avi"]
-        I["uploads/images/\n*.jpg, *.png"]
+        I["uploads/references/\n*.jpg, *.png"]
     end
 
     subgraph PG["🐘 PostgreSQL"]
         T1["videos table\n(metadata)"]
-        T2["jobs table\n(processing status)"]
-        T3["tracks table\n(detections & timestamps)"]
-        T4["searches table\n(search history)"]
+        T2["processing_jobs table\n(processing status)"]
+        T3["detected_persons table\n(detections & tracks)"]
+        T4["search_requests table\n(search queries)"]
+        T5["search_results table\n(ranked matches)"]
     end
 
     subgraph QD["🔷 Qdrant"]
@@ -221,7 +259,7 @@ flowchart LR
 
 | Storage | What It Holds | Why This Storage |
 |---|---|---|
-| **Filesystem** | Raw video files, reference images | Large binary blobs; not suitable for databases; direct read access needed by AI Engine |
+| **Filesystem** | Raw video files (`uploads/videos/`), reference images (`uploads/references/`) | Large binary blobs; direct read access needed by OpenCV AI Engine |
 | **PostgreSQL** | Video metadata, job status, track records with timestamps and bounding boxes, search history | Structured relational data requiring ACID transactions, complex queries, and joins |
 | **Qdrant** | 512-dim appearance embedding vectors with track/video metadata payload | Purpose-built for high-dimensional vector similarity search; efficient cosine distance computation |
 

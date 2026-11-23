@@ -287,24 +287,21 @@ F:\TraceVision-POCs/
 ├── docker-compose.yml                 # Multi-container orchestration (PostgreSQL, Qdrant, Backend, Frontend)
 │
 ├── person-detection/                  # [POC 1] Pre-existing YOLOX-Nano POC (DO NOT TOUCH)
-│   ├── models/yolox_nano.pth          # Pretrained YOLOX-Nano weights (CPU/GPU)
-│   ├── detect.py                     # Static image person detection
+│   ├── models/yolox_nano.pth          # Canonical pretrained YOLOX-Nano weights (CPU/GPU)
+│   ├── detect.py                     # Static image person detection (canonical model path)
 │   ├── detect_video.py               # Video person detection with OpenCV
 │   ├── test_images/people.jpg         # Evaluation image
 │   ├── test_videos/                   # Benchmark video (341 frames)
-│   ├── outputs/                      # Detection annotations
+│   ├── outputs/                      # Detection annotations (demo/detected_video.mp4)
 │   ├── YOLOX/                        # Megvii YOLOX upstream source
 │   └── README.md                     # POC 1 documentation & benchmark (25.88 FPS on Tesla T4)
 │
 ├── person-tracking/                   # [POC 2] Pre-existing ByteTrack POC (DO NOT TOUCH)
-│   ├── models/yolox_nano.pth          # YOLOX-Nano weights used by tracker
-│   ├── test_videos/                   # Tracking validation footage
-│   ├── outputs/                      # Track visualization videos
-│   ├── third_party/ByteTrack/        # ByteTrack source code
+│   ├── third_party/ByteTrack/        # ByteTrack source code (uses canonical model weights)
 │   │   ├── yolox/tracker/            # byte_tracker.py, matching.py, kalman_filter.py
 │   │   ├── tools/demo_track.py       # Main ByteTrack video tracking runner
 │   │   └── exps/default/nano.py      # YOLOX-Nano experiment definition
-│   └── notebooks/                    # Colab / experiment notebooks
+│   └── outputs/                      # Output artifacts (.gitkeep)
 │
 ├── ai-engine/                         # Unified AI Engine & Pipelines
 │   ├── person_reid/                  # Deep Re-Identification module
@@ -578,3 +575,5 @@ Whenever an AI assistant modifies the codebase in future sessions, follow this p
 | **2026-11-19** | `v0.4.1` | Taha Rangwala | Fixed TypeScript configuration errors in `tsconfig.json`, added `jsconfig.json`, ran `npm install` and verified production build passes with 0 errors. | `frontend/tsconfig.json`, `frontend/jsconfig.json` |
 | **2026-11-20** | `v1.0.0` | Taha Rangwala | Created master AI context document (`AI_CONTEXT.md`) with comprehensive Mermaid diagrams (architecture, sequence, AI pipeline, ER, data flow) and defined future maintenance protocols. | `AI_CONTEXT.md`, `README.md` |
 | **2026-11-21** | `v1.1.0` | Taha Rangwala | Hooked up live end-to-end AI pipeline (VideoProcessor track statistics, ProcessingService DB persistence, SearchService live query re-id), adjusted PostgreSQL schema and SQLAlchemy models for flexible references, added complete Docker containerization (multi-stage frontend Nginx proxy, backend AI container, docker-compose orchestration), and verified full test suites (`verify_e2e_full.py`, `test_backend_api.py`). | `ai-engine/pipeline/video_processor.py`, `backend/`, `database/postgres/schema.sql`, `docker-compose.yml`, `frontend/`, `scripts/`, `AI_CONTEXT.md`, `README.md` |
+| **2026-11-23** | `v1.2.0` | Taha Rangwala | Completed Phase 1 cleanup (removed unused upstream ByteTrack demo media, duplicate outputs, and temporary build caches) and Phase 2 model weights consolidation (verified SHA256 hashes, unified YOLOX-Nano weights to canonical path `person-detection/models/yolox_nano.pth`, and updated path resolution in detect.py and video_processor.py). | `person-detection/detect.py`, `ai-engine/pipeline/video_processor.py`, `person-tracking/`, `AI_CONTEXT.md`, `README.md` |
+| **2026-11-23** | `v1.2.1` | Antigravity | Synchronized architecture specifications and Mermaid diagrams across `docs/architecture/` (system architecture, component interaction, data flow, AI processing pipeline) and component READMEs (`person-detection`, `ai-engine`, `backend`) to match the post-cleanup codebase, canonical model locations, real PostgreSQL schemas, and exact REST API routes. | `docs/architecture/*`, `person-detection/README.md`, `ai-engine/README.md`, `backend/README.md`, `AI_CONTEXT.md` |

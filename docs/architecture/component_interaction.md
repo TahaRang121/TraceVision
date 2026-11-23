@@ -28,12 +28,12 @@ sequenceDiagram
 
     Note over User,QD: ━━━ PHASE 1: Video Upload & Ingestion ━━━
 
-    User->>FE: Select video file(s) + reference image
-    FE->>API: POST /api/upload (multipart/form-data)
-    API->>FS: Save video & image to disk
-    API->>PG: INSERT video metadata & create processing job
-    API-->>FE: 202 Accepted {job_id, status: "queued"}
-    FE-->>User: Show "Processing..." status
+    User->>FE: Select video file(s)
+    FE->>API: POST /api/videos/upload (multipart/form-data)
+    API->>FS: Save video to uploads/videos/
+    API->>PG: INSERT video metadata & create processing_jobs record
+    API-->>FE: 201 Created {job_id, video_id, status: "pending"}
+    FE-->>User: Show processing progress indicator
 
     Note over User,QD: ━━━ PHASE 2: AI Processing Pipeline ━━━
 
@@ -42,40 +42,40 @@ sequenceDiagram
     
     loop For each video frame
         AI->>AI: Extract frame (OpenCV)
-        AI->>AI: Detect persons (YOLOX-Nano)
+        AI->>AI: Detect persons (YOLOX-Nano, canonical weights)
         AI->>AI: Assign tracking IDs (ByteTrack)
     end
 
     loop For each tracked person
         AI->>AI: Crop person region
         AI->>AI: Extract 512-dim embedding (OSNet)
-        AI->>QD: Upsert embedding vector + track metadata
-        AI->>PG: INSERT track record (video_id, track_id, timestamps, bboxes)
+        AI->>QD: Upsert embedding vector + track payload
+        AI->>PG: INSERT detected_persons (video_id, track_id, timestamps, bboxes)
     end
 
     AI-->>API: Processing complete
-    API->>PG: UPDATE job status = "completed"
+    API->>PG: UPDATE processing_jobs status = "completed"
 
     Note over User,QD: ━━━ PHASE 3: Person Search ━━━
 
-    User->>FE: Click "Search" with reference image
-    FE->>API: POST /api/search {reference_image}
+    User->>FE: Submit reference photo for search
+    FE->>API: POST /api/search (multipart/form-data: reference_image)
+    API->>FS: Save photo to uploads/references/
+    API->>PG: INSERT search_requests record
     API->>AI: Generate query embedding from reference image
     AI->>AI: Preprocess image → OSNet → 512-dim vector
     AI-->>API: Return query embedding
-    API->>QD: Search (query_vector, top_k, score_threshold)
+    API->>QD: Search person_embeddings (query_vector, top_k, score_threshold)
     QD-->>API: Matched embedding IDs + similarity scores
-    API->>PG: SELECT track details WHERE track_id IN (matched_ids)
-    PG-->>API: Track metadata (video, timestamps, bboxes)
+    API->>PG: INSERT search_results & query detected_persons metadata
+    API-->>FE: 200 OK {search_id, matches: [...]}
 
     Note over User,QD: ━━━ PHASE 4: Results Display ━━━
 
-    API-->>FE: 200 OK {matches: [{video, timestamps, bboxes, score}]}
-    FE-->>User: Display results with video player & scores
-    User->>FE: Click on a match
-    FE->>API: GET /api/video/{video_id}?t={timestamp}
-    API->>FS: Read video file
-    API-->>FE: Stream video segment
+    FE-->>User: Display results gallery with timestamps & similarity scores
+    User->>FE: Select a match to inspect
+    FE->>API: GET /api/search/{search_id}/results
+    API-->>FE: Match details (video, timestamps, bboxes, score)
     FE-->>User: Play video at matched timestamp with bbox overlay
 ```
 
@@ -89,11 +89,15 @@ The React frontend communicates with FastAPI exclusively through a REST API over
 
 | Endpoint | Method | Purpose | Request | Response |
 |---|---|---|---|---|
-| `/api/upload` | POST | Upload video(s) + reference image | `multipart/form-data` (files) | `{job_id, status}` |
-| `/api/jobs/{job_id}` | GET | Poll processing status | — | `{job_id, status, progress}` |
-| `/api/search` | POST | Search for a person | `{reference_image}` or `multipart/form-data` | `{matches: [...]}` |
-| `/api/results/{search_id}` | GET | Retrieve search results | — | `{matches: [{video_id, timestamps, bboxes, score}]}` |
-| `/api/video/{video_id}` | GET | Stream video for playback | Query params: `t`, `duration` | Video stream (`video/mp4`) |
+| `/api/videos/upload` | POST | Upload video file for processing | `multipart/form-data` (`file`) | `{job_id, video_id, status}` |
+| `/api/videos` | GET | List all uploaded videos | — | `{videos: [...]}` |
+| `/api/videos/{video_id}` | GET | Retrieve metadata for a specific video | — | Video metadata record |
+| `/api/jobs` | GET | List all processing jobs | — | `{jobs: [...]}` |
+| `/api/jobs/{job_id}` | GET | Poll background processing status | — | `{job_id, status, frames_processed, persons_detected}` |
+| `/api/search` | POST | Upload reference image and start search | `multipart/form-data` (`file`) | `{search_id, status}` |
+| `/api/search/{search_id}` | GET | Poll search request status | — | `{search_id, status}` |
+| `/api/search/{search_id}/results` | GET | Retrieve ranked match results | — | `{search_id, matches: [...]}` |
+| `/api/videos/{video_id}/stream` | GET | Stream video for playback in UI | Range header (optional) | Video stream (`video/mp4`) |
 
 ### 3.2 Backend ↔ AI Engine (Python Module Calls)
 
@@ -106,14 +110,16 @@ The AI Engine is invoked as Python modules within the same process or via backgr
 
 ### 3.3 Backend ↔ PostgreSQL (SQL via ORM)
 
-SQLAlchemy ORM is used for all database operations. The backend connects via a connection pool.
+SQLAlchemy ORM is used for all database operations. The backend connects via an async connection pool.
 
 | Operation | SQL | Purpose |
 |---|---|---|
 | Record upload | `INSERT INTO videos (...)` | Store video metadata on upload |
-| Create job | `INSERT INTO jobs (...)` | Track processing status |
-| Store tracks | `INSERT INTO tracks (...)` | Save detected person track metadata |
-| Fetch matches | `SELECT FROM tracks WHERE track_id IN (...)` | Retrieve track info for search results |
+| Create job | `INSERT INTO processing_jobs (...)` | Track processing status |
+| Store tracks | `INSERT INTO detected_persons (...)` | Save detected person track metadata |
+| Record search | `INSERT INTO search_requests (...)` | Log reference image & search query |
+| Save matches | `INSERT INTO search_results (...)` | Store ranked match appearances & bounding boxes |
+| Fetch matches | `SELECT FROM search_results JOIN detected_persons ...` | Retrieve track info for search results |
 
 ### 3.4 Backend ↔ Qdrant (Vector DB Client)
 
@@ -131,21 +137,21 @@ The Qdrant Python client communicates with Qdrant over HTTP (REST) or gRPC.
 
 ```mermaid
 flowchart LR
-    FE["React Frontend"]
-    BE["FastAPI Backend"]
+    FE["React Frontend\n:3000 / :5173"]
+    BE["FastAPI Backend\n:8000"]
     AI["AI Engine"]
-    PG["PostgreSQL"]
-    QD["Qdrant"]
-    FS["Filesystem"]
+    PG["PostgreSQL\n:5433 (host) / :5432 (container)"]
+    QD["Qdrant\n:6333"]
+    FS["Filesystem\nuploads/ & outputs/"]
 
     FE <-->|"REST API\n(JSON/HTTP)"| BE
     BE -->|"Python module call\n(direct invocation)"| AI
-    BE <-->|"SQLAlchemy ORM\n(TCP :5432)"| PG
+    BE <-->|"SQLAlchemy ORM\n(asyncpg :5433)"| PG
     BE <-->|"Qdrant Client\n(HTTP :6333)"| QD
     AI -->|"File I/O\n(read video frames)"| FS
     BE -->|"File I/O\n(save uploads)"| FS
     AI <-->|"Qdrant Client\n(HTTP :6333)"| QD
-    AI <-->|"SQLAlchemy\n(TCP :5432)"| PG
+    AI <-->|"SQLAlchemy\n(asyncpg :5433)"| PG
 
     style FE fill:#e3f2fd,stroke:#1565c0
     style BE fill:#fff3e0,stroke:#e65100
@@ -161,12 +167,12 @@ flowchart LR
 |---|---|---|---|---|
 | Frontend | Backend | HTTP REST | JSON / multipart | Async (fetch) |
 | Backend | AI Engine | Python call | Python objects | Async (background task) |
-| Backend | PostgreSQL | TCP (psycopg2) | SQL via ORM | Sync (connection pool) |
-| Backend | Qdrant | HTTP / gRPC | JSON / Protobuf | Sync |
-| Backend | Filesystem | OS file I/O | Binary files | Sync |
+| Backend | PostgreSQL | TCP (asyncpg / psycopg2) | SQL via ORM | Async |
+| Backend | Qdrant | HTTP / gRPC | JSON / Protobuf | Sync / Async |
+| Backend | Filesystem | OS file I/O | Binary files | Async / Sync |
 | AI Engine | Filesystem | OS file I/O | Binary frames | Sync |
 | AI Engine | Qdrant | HTTP / gRPC | JSON / Protobuf | Sync |
-| AI Engine | PostgreSQL | TCP (psycopg2) | SQL via ORM | Sync |
+| AI Engine | PostgreSQL | TCP (asyncpg / psycopg2) | SQL via ORM | Async / Sync |
 
 ### Key Design Patterns
 
