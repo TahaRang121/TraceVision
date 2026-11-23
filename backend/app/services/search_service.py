@@ -8,6 +8,7 @@ will be added once the AI pipeline (OSNet embedding extraction) is integrated.
 For now, the service returns mock results to allow frontend development.
 """
 
+import asyncio
 import logging
 import sys
 import uuid
@@ -51,6 +52,7 @@ class SearchService:
         reference_image_path: str,
         db: AsyncSession,
         user_id: Optional[uuid.UUID] = None,
+        video_id: Optional[uuid.UUID] = None,
     ) -> SearchRequest:
         """
         Create a new search request, execute OSNet feature extraction and Qdrant similarity search,
@@ -68,12 +70,16 @@ class SearchService:
 
         try:
             qp = cls.get_query_processor()
-            matches = qp.search_person(
+            video_ids = [str(video_id)] if video_id else None
+            matches = await asyncio.to_thread(
+                qp.search_person,
                 reference_image_path=reference_image_path,
+                video_ids=video_ids,
                 limit=20,
                 threshold=0.30,
             )
 
+            current_rank = 1
             for match in matches:
                 bbox = match.get("bbox", [0, 0, 0, 0])
                 vid_raw = match.get("video_id")
@@ -82,16 +88,18 @@ class SearchService:
                 except (ValueError, TypeError):
                     video_uuid = None
 
-                # Verify video_uuid exists in PostgreSQL videos table before referencing
-                if video_uuid is not None:
-                    vid_stmt = select(Video.id).where(Video.id == video_uuid)
-                    vid_exists = (await db.execute(vid_stmt)).scalar_one_or_none()
-                    if not vid_exists:
-                        video_uuid = None
+                # Exclude orphan results whose video records do not exist in PostgreSQL
+                if video_uuid is None:
+                    continue
+
+                vid_stmt = select(Video.id).where(Video.id == video_uuid)
+                vid_exists = (await db.execute(vid_stmt)).scalar_one_or_none()
+                if not vid_exists:
+                    continue
 
                 dp_uuid = None
                 track_id = match.get("track_id")
-                if video_uuid and track_id is not None:
+                if track_id is not None:
                     dp_stmt = select(DetectedPerson).where(
                         DetectedPerson.video_id == video_uuid,
                         DetectedPerson.track_id == track_id,
@@ -107,7 +115,7 @@ class SearchService:
                     detected_person_id=dp_uuid,
                     video_id=video_uuid,
                     similarity_score=float(match.get("similarity_score", 0.0)),
-                    rank=int(match.get("rank", 1)),
+                    rank=current_rank,
                     matched_frame=int(match.get("frame_number", 0)),
                     matched_timestamp=float(match.get("timestamp", 0.0)),
                     bbox_x1=float(bbox[0]),
@@ -116,6 +124,7 @@ class SearchService:
                     bbox_y2=float(bbox[3]),
                 )
                 db.add(result_row)
+                current_rank += 1
 
             search_request.status = "completed"
             search_request.completed_at = datetime.utcnow()
@@ -172,4 +181,27 @@ class SearchService:
         results_result = await db.execute(results_query)
         results = list(results_result.scalars().all())
 
-        return search_request, results
+        # Exclude orphan results whose video records do not exist in PostgreSQL
+        valid_results = [r for r in results if r.video is not None]
+
+        # Populate dynamic URLs for frame, crop, and playable video
+        for r in valid_results:
+            bbox_parts = []
+            if r.bbox_x1 is not None and r.bbox_y1 is not None and r.bbox_x2 is not None and r.bbox_y2 is not None:
+                bbox_parts = [f"{r.bbox_x1:.1f}", f"{r.bbox_y1:.1f}", f"{r.bbox_x2:.1f}", f"{r.bbox_y2:.1f}"]
+            bbox_param = f"&bbox={','.join(bbox_parts)}" if bbox_parts else ""
+
+            track_id = r.detected_person.track_id if r.detected_person else None
+            track_param = f"&track_id={track_id}" if track_id is not None else ""
+
+            ts = r.matched_timestamp if r.matched_timestamp is not None else 0.0
+            frame_num = r.matched_frame or 0
+
+            r.crop_url = f"/api/videos/{r.video_id}/frame?timestamp={ts:.3f}&frame_number={frame_num}{bbox_param}&crop=true{track_param}"
+            r.frame_url = f"/api/videos/{r.video_id}/frame?timestamp={ts:.3f}&frame_number={frame_num}{bbox_param}&crop=false{track_param}"
+
+            if r.video and r.video.filename:
+                r.video_url = f"/static/uploads/videos/{r.video.filename}"
+                r.video.video_url = f"/static/uploads/videos/{r.video.filename}"
+
+        return search_request, valid_results

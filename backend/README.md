@@ -54,11 +54,27 @@ backend/
 - `POST /api/videos/upload` — Multipart form upload. Validates format (`.mp4`, `.avi`, `.mov`, etc.), extracts video properties (FPS, resolution, duration, frames) using OpenCV, saves to `uploads/videos/`, registers in PostgreSQL, and queues a processing job.
 - `GET /api/videos` — Returns paginated list of uploaded videos and summary stats.
 - `GET /api/videos/{video_id}` — Returns detailed video metadata.
+- `GET /api/videos/{video_id}/frame` — **On-Demand Dynamic Frame & Crop Extraction**. Extracts a specific frame from the stored video using OpenCV without storing duplicate files on disk.
+  - **Query Parameters:**
+    - `timestamp` *(float, optional)*: Position in seconds from video start.
+    - `frame_number` *(int, optional)*: Direct 0-based frame index.
+    - `bbox` *(string, optional)*: Bounding box coordinates formatted as `"x1,y1,x2,y2"`.
+    - `track_id` *(int, optional)*: Trajectory ID for bounding box label badge.
+    - `crop` *(bool, default false)*: When `true`, returns a cropped JPEG of the person bounding box. When `false`, returns the full video frame with an annotated bounding box and track ID badge.
+  - **Security & Performance:** Path traversal protection ensures access is strictly confined within `uploads/`. Synchronous decoding runs off the event loop via `asyncio.to_thread`. Returns `image/jpeg` with `Cache-Control: public, max-age=86400`.
+
+### Static Media & Video Streaming (`/static/uploads`)
+- `GET /static/uploads/videos/{filename}` — Direct video file streaming mounted via FastAPI `StaticFiles`.
+  - Supports HTTP Range requests (`Range: bytes=...`, returning `206 Partial Content` with `Accept-Ranges: bytes`), enabling seamless browser video seeking to arbitrary timestamps.
 
 ### Search (`/api/search`)
-- `POST /api/search` — Accepts a person reference image (multipart). Saves to `uploads/references/`, creates a `search_requests` entry, and triggers similarity search.
+- `POST /api/search` — Accepts a person reference image (multipart) and optional `video_id` form field. Saves photo to `uploads/references/`, creates a `search_requests` entry, and triggers similarity search. If `video_id` is supplied, matches are scoped strictly to that video in Qdrant; otherwise, search executes globally across all indexed videos.
 - `GET /api/search/{search_id}` — Check status of search request (`pending`, `processing`, `completed`, `failed`).
-- `GET /api/search/{search_id}/results` — Retrieves ranked matches with video details, timestamps, bounding boxes, and similarity scores.
+- `GET /api/search/{search_id}/results` — Retrieves ranked matches with video details, timestamps, bounding boxes, similarity scores, and ready-to-render media URLs:
+  - `crop_url`: Dynamic endpoint URL to fetch the cropped target person JPEG.
+  - `frame_url`: Dynamic endpoint URL to fetch the full annotated context frame.
+  - `video_url`: Static streaming URL for the source video.
+  - *Integrity Guarantee:* Orphan results (points referring to purged video records) are automatically excluded.
 
 ### Jobs (`/api/jobs`)
 - `GET /api/jobs` — Lists all background processing jobs.

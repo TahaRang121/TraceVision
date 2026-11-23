@@ -7,7 +7,7 @@ API endpoints for creating person search requests and retrieving similarity sear
 import os
 import uuid
 from typing import Optional
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -21,6 +21,7 @@ router = APIRouter(prefix="/search", tags=["Search"])
 @router.post("", response_model=SearchRequestResponse, status_code=status.HTTP_201_CREATED)
 async def create_search(
     reference_image: UploadFile = File(...),
+    video_id: Optional[uuid.UUID] = Form(None),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -29,6 +30,7 @@ async def create_search(
     - Stores reference image in `uploads/references/`
     - Creates a search request record in PostgreSQL
     - In full pipeline: Extracts 512-dim embedding with OSNet and searches Qdrant
+    - Optional video_id parameter scopes vector matching to a specific video feed
     - Returns SearchRequest with UUID and status
     """
     if not reference_image.filename:
@@ -56,6 +58,7 @@ async def create_search(
     # Create search request in DB
     search_req = await SearchService.create_search_request(
         reference_image_path=file_path,
+        video_id=video_id,
         db=db,
     )
 

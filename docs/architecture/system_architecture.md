@@ -17,7 +17,7 @@ TraceVision is an AI-powered person search system that enables users to locate a
 3. **Process** — The AI Engine extracts frames, detects people, assigns persistent tracking IDs, and computes appearance embeddings for every detected track.
 4. **Index** — Embeddings are stored in a vector database; track metadata is stored in PostgreSQL.
 5. **Search** — The reference image is converted to a query embedding. A cosine similarity search over the vector database returns matching tracks.
-6. **Present** — The frontend displays matched results with video playback, timestamps, bounding boxes, and similarity scores.
+6. **Present** — The frontend displays visual match cards with on-demand person crops, full-frame annotated inspection modals, and in-browser HTML5 video playback seeking to matched timestamps via HTTP Range streaming.
 
 ---
 
@@ -27,16 +27,18 @@ TraceVision is an AI-powered person search system that enables users to locate a
 flowchart TB
     subgraph CLIENT["🖥️ Frontend — React.js"]
         UI["Web Interface"]
-        VP["Video Player"]
-        RD["Results Dashboard"]
+        VP["Video Player Modal\n(Context Seeking)"]
+        RD["Results Dashboard\n& Crop Cards"]
+        FM["Annotated Frame Modal\n(BBox + Track ID)"]
     end
 
     subgraph BACKEND["⚙️ Backend — FastAPI"]
         API["REST API Layer"]
         UM["Upload Manager"]
         PM["Processing Manager"]
-        SM["Search Manager"]
-        RM["Results Manager"]
+        SM["Search Manager\n(Scoped/Global)"]
+        DF["Dynamic Frame\nExtractor (OpenCV)"]
+        SS["Static Video Streamer\n(HTTP Range 206)"]
     end
 
     subgraph AI["🤖 AI Engine — Python"]
@@ -63,10 +65,15 @@ flowchart TB
     SM -->|"Query embedding"| REID
     SM -->|"Similarity search"| QD
     SM -->|"Fetch track info"| PG
-    RM -->|"Return results"| API
-    API -->|"JSON response"| UI
-    UI --> VP
+    API -->|"JSON response (media URLs)"| UI
     UI --> RD
+    RD -->|"GET /api/videos/{id}/frame"| DF
+    DF -->|"Extract & annotate"| FS
+    DF -->|"image/jpeg"| RD
+    RD --> FM
+    RD -->|"Stream video"| SS
+    SS -->|"HTTP Range bytes"| FS
+    SS -->|"206 Partial Content"| VP
 
     style CLIENT fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
     style BACKEND fill:#fff3e0,stroke:#e65100,stroke-width:2px

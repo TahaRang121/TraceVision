@@ -37,11 +37,12 @@
    - Successfully integrated ByteTrack tracking with persistent ID assignments across frames.
    - Bounding boxes and track IDs persisted across brief camera occlusions.
 
-### 🔲 Draft System Architecture & Design
-- **FastAPI Backend:** Complete API models, schemas, and routes for videos, search, and job monitoring.
-- **React Frontend:** Production-grade dark mode UI with interactive search workflow and demonstration mode.
+### 🔲 System Architecture & Implemented Capabilities
+- **FastAPI Backend:** Complete API models, schemas, and routes for videos, search, job monitoring, and on-demand dynamic media extraction (`/api/videos/{id}/frame`).
+- **React Frontend:** Production-grade dark mode UI with interactive search workflow, dynamic person crop cards, annotated CCTV frame inspection modal, and in-browser video player modal.
 - **Database Architecture:** Complete PostgreSQL `schema.sql`, ER diagram, and Qdrant collection design (`512` dims, `Cosine` distance).
 - **AI Integration Engine:** End-to-end `VideoProcessor` pipeline and `QueryProcessor` search engine connecting detection, tracking, OSNet, and Qdrant.
+- **Visual Media Engine:** OpenCV-powered dynamic extraction generating person crops and annotated frames without disk file duplication; HTTP Range video streaming.
 
 ---
 
@@ -53,6 +54,7 @@
 | **ByteTrack** | Recovers low-confidence boxes, drastically reducing track fragmentation during occlusions. | SORT / DeepSORT (DeepSORT is slower due to per-box CNN calls during tracking). |
 | **OSNet ReID** | Omni-Scale residual blocks capture fine-grained and coarse features simultaneously; produces compact 512-dim vectors. | ResNet-50 (2048 dims, 4x larger memory footprint in vector DB). |
 | **Dual DB (Postgres + Qdrant)** | Keeps relational metadata separate from vector indexing; optimal performance for both paradigms. | Single DB with pgvector (pgvector is less optimized for large-scale multi-camera ANN queries compared to dedicated Qdrant). |
+| **On-Demand Dynamic Extraction** | Extracts crops and annotated frames from raw MP4 via OpenCV on request; zero redundant image files saved to disk. | Pre-saving thousands of JPEG crops during ingestion (wastes gigabytes of disk storage). |
 
 ---
 
@@ -62,12 +64,14 @@
    - Point out the clean dark-mode interface and responsive architecture.
 2. **Step 2: Navigate to "Search Person"**
    - Demonstrate drag-and-drop of the target individual's reference photograph.
-   - Show multi-video selection and upload validation.
+   - Show multi-video selection and upload validation (or optional camera scoping).
 3. **Step 3: Trigger Search Pipeline**
    - Explain what is happening under the hood (Frame decoding → YOLOX detection → ByteTrack tracking → OSNet ReID embedding → Qdrant vector index).
-4. **Step 4: Review Ranked Match Cards**
-   - Show how matches are ordered by similarity score (e.g. 94.2% at 13.7s, 88.7% at 24.0s).
-   - Highlight track IDs, video names, and exact bounding box coordinates.
+4. **Step 4: Review Ranked Match Cards & Visual Media**
+   - Show how matches are ordered by similarity score (e.g. 86.6% at 10.4s).
+   - Point out the real-time cropped person thumbnail rendered on each card.
+   - Click **"View Frame"** to open the modal showing the full CCTV frame with emerald bounding box and `Track #ID` tag.
+   - Click **"Play Video"** to launch the video modal, demonstrating instant seeking to ~1s before the matched timestamp via HTTP Range streaming.
 
 ---
 

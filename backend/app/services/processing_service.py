@@ -8,6 +8,7 @@ NOTE: The actual AI pipeline integration is a PLACEHOLDER. The real
 implementation will invoke YOLOX-Nano → ByteTrack → OSNet → Qdrant.
 """
 
+import asyncio
 import logging
 import sys
 import uuid
@@ -71,7 +72,8 @@ class ProcessingService:
 
                 # 2. Run video processing
                 vp = cls.get_video_processor()
-                summary = vp.process_video(
+                summary = await asyncio.to_thread(
+                    vp.process_video,
                     video_path=video_path,
                     video_id=str(video_id),
                     processing_job_id=str(job_id),

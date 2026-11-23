@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { Layers, ArrowLeft, RefreshCw, CheckCircle2, User, Video, ShieldCheck } from 'lucide-react';
+import { Layers, ArrowLeft, RefreshCw, CheckCircle2, User, Video, ShieldCheck, AlertTriangle } from 'lucide-react';
 import SearchResultCard from '../components/SearchResultCard';
 import ProcessingStatus from '../components/ProcessingStatus';
 import { searchApi, getPresentationMockResults } from '../services/api';
@@ -9,29 +9,37 @@ export default function ResultsPage() {
   const { searchId } = useParams();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
   const [isSimulated, setIsSimulated] = useState(false);
 
   const fetchResults = async () => {
     setLoading(true);
+    setError(null);
     try {
-      if (searchId && searchId !== 'demo') {
+      if (searchId === 'demo') {
+        const mockData = getPresentationMockResults(searchId);
+        setData(mockData);
+        setIsSimulated(true);
+        return;
+      }
+
+      if (searchId) {
         const response = await searchApi.getSearchResults(searchId);
         if (response.data && response.data.search_request) {
           setData(response.data);
           setIsSimulated(false);
-          setLoading(false);
           return;
         }
       }
-      // If demo mode or fallback
-      const mockData = getPresentationMockResults(searchId);
-      setData(mockData);
-      setIsSimulated(true);
+      setError('Search record not found on server.');
+      setData(null);
+      setIsSimulated(false);
     } catch (err) {
-      console.warn('Backend query error, falling back to presentation mode:', err);
-      const mockData = getPresentationMockResults(searchId);
-      setData(mockData);
-      setIsSimulated(true);
+      console.error('Backend search query failed:', err);
+      const msg = err.response?.data?.detail || err.message || 'Failed to communicate with backend server.';
+      setError(msg);
+      setData(null);
+      setIsSimulated(false);
     } finally {
       setLoading(false);
     }
@@ -67,7 +75,7 @@ export default function ResultsPage() {
             </div>
             <div className="meta-item">
               <CheckCircle2 size={16} color="#10b981" />
-              <span>Status: {data?.search_request?.status || 'Completed'}</span>
+              <span>Status: {data?.search_request?.status || (error ? 'Error' : 'Completed')}</span>
             </div>
             <div className="meta-item">
               <Layers size={16} color="#f59e0b" />
@@ -97,7 +105,7 @@ export default function ResultsPage() {
         </button>
       </div>
 
-      {/* Presentation Banner */}
+      {/* Presentation Banner — Only for explicit demo mode */}
       {isSimulated && (
         <div style={{
           backgroundColor: 'rgba(37, 99, 235, 0.1)',
@@ -118,11 +126,54 @@ export default function ResultsPage() {
         </div>
       )}
 
+      {/* Error State Banner */}
+      {error && (
+        <div style={{
+          backgroundColor: 'rgba(239, 68, 68, 0.1)',
+          border: '1px solid rgba(239, 68, 68, 0.3)',
+          padding: '1.25rem',
+          borderRadius: 'var(--radius-md)',
+          marginBottom: '1.5rem',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.75rem',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#f87171', fontWeight: 600 }}>
+            <AlertTriangle size={18} />
+            <span>Search Results Retrieval Failed</span>
+          </div>
+          <p style={{ color: '#cbd5e1', fontSize: '0.9rem', margin: 0 }}>
+            {error}
+          </p>
+          <div>
+            <button
+              type="button"
+              onClick={fetchResults}
+              style={{
+                backgroundColor: '#dc2626',
+                color: 'white',
+                padding: '0.5rem 1rem',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+              }}
+            >
+              <RefreshCw size={14} /> Retry Query
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Processing Status Banner */}
-      <ProcessingStatus
-        status={data?.search_request?.status || 'completed'}
-        message="Matching complete. The individual was re-identified across multiple camera viewpoints with high appearance confidence."
-      />
+      {!error && (
+        <ProcessingStatus
+          status={data?.search_request?.status || 'completed'}
+          message="Matching complete. The individual was re-identified across camera viewpoints with visual appearance embeddings."
+        />
+      )}
 
       {/* Results Grid */}
       {loading ? (
@@ -139,11 +190,11 @@ export default function ResultsPage() {
             <SearchResultCard key={result.id || result.rank} result={result} />
           ))}
         </div>
-      ) : (
+      ) : !error && (
         <div className="empty-state">
           <h3>No Confident Matches Found</h3>
           <p style={{ color: '#64748b', fontSize: '0.9rem', marginTop: '0.5rem' }}>
-            The reference person was not detected with similarity above the 0.60 threshold in the selected video footage.
+            The reference person was not detected with similarity above the search threshold in the indexed footage.
           </p>
         </div>
       )}

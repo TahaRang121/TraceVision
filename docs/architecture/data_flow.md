@@ -83,8 +83,12 @@ flowchart TD
     PG -->|"track metadata\n{video_id, timestamps, bboxes}"| SEARCH_EP
 
     %% Results flow
-    SEARCH_EP -->|"JSON response"| RESULTS_VIEW
-    RESULTS_VIEW -->|"HTTP GET\n/api/videos/{id}/stream"| FS
+    SEARCH_EP -->|"JSON response\n{crop_url, frame_url, video_url}"| RESULTS_VIEW
+    RESULTS_VIEW -->|"HTTP GET\n/api/videos/{id}/frame"| BACKEND
+    BACKEND -->|"OpenCV decode & crop/annotate"| FS
+    BACKEND -->|"image/jpeg binary"| RESULTS_VIEW
+    RESULTS_VIEW -->|"HTTP Range GET\n/static/uploads/videos/{filename}"| FS
+    FS -->|"206 Partial Content"| RESULTS_VIEW
 
     style USER fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
     style FRONTEND fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
@@ -111,10 +115,11 @@ flowchart TD
 | `POST /api/videos/upload` | Request | `multipart/form-data` | `file: UploadFile` |
 | `POST /api/videos/upload` | Response | `application/json` | `{"video_id": "uuid", "job_id": "uuid", "status": "pending"}` |
 | `GET /api/jobs/{id}` | Response | `application/json` | `{"id": "uuid", "status": "completed", "total_frames_processed": 500, "persons_detected": 12}` |
-| `POST /api/search` | Request | `multipart/form-data` | `file: UploadFile` (reference photo) |
+| `POST /api/search` | Request | `multipart/form-data` | `reference_image: UploadFile`, `video_id: Optional[UUID]` |
 | `POST /api/search` | Response | `application/json` | `{"search_id": "uuid", "status": "pending"}` |
-| `GET /api/search/{id}/results` | Response | `application/json` | `{"search_id": "uuid", "matches": [...]}` |
-| `GET /api/videos/{id}/stream` | Response | `video/mp4` | Binary video stream |
+| `GET /api/search/{id}/results` | Response | `application/json` | `{"search_request": {...}, "results": [{"crop_url": "...", "frame_url": "...", "video_url": "..."}, ...]}` |
+| `GET /api/videos/{id}/frame` | Response | `image/jpeg` | On-demand cropped person JPEG or annotated CCTV frame |
+| `GET /static/uploads/videos/{filename}` | Response | `video/mp4` | 206 Partial Content video stream for browser playback |
 
 ### 3.3 Backend → Filesystem
 

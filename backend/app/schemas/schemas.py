@@ -93,10 +93,12 @@ class VideoInfo(BaseModel):
     """Nested schema for video details within search results."""
     id: uuid.UUID
     original_filename: str
+    filename: Optional[str] = None
     duration_seconds: Optional[float] = None
     fps: Optional[float] = None
     width: Optional[int] = None
     height: Optional[int] = None
+    video_url: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -120,6 +122,11 @@ class SearchResultResponse(BaseModel):
     # Enriched nested objects (populated by the search service)
     detected_person: Optional[DetectedPersonInfo] = None
     video: Optional[VideoInfo] = None
+
+    # Dynamic media URLs
+    frame_url: Optional[str] = None
+    crop_url: Optional[str] = None
+    video_url: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

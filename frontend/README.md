@@ -10,8 +10,11 @@ The frontend interface provides an intuitive operator experience for security an
 - **Reference Image Selection:** Simple drag-and-drop target photo upload with instant thumbnail preview.
 - **Batch Video Ingestion:** Multi-file upload interface with file size and format inspection.
 - **Progress Tracking:** Live pipeline status for frame decoding, person detection, tracking, and vector indexing.
-- **Interactive Results Dashboard:** Ranked match cards showing similarity score percentages, video filenames, exact frame timestamps, and bounding box coordinates.
-- **Demonstration Mode:** Built-in presentation support with representative ReID matches for Tuesday's college project review.
+- **Dynamic Person Crop Cards:** Each match card renders an on-demand cropped image of the detected person, with loading skeletons and graceful fallback.
+- **Annotated CCTV Frame Modal:** High-resolution modal inspector showing the original CCTV frame with the target bounding box and track ID overlay.
+- **In-Browser Video Playback Modal:** HTML5 video player with timestamp seeking (`#t=timestamp`) allowing operators to play and inspect footage starting ~1s before detection.
+- **Robust Error Handling & Retry:** Explicit error banners and "Retry Query" action when network or backend errors occur; no silent mock data fallback.
+- **Demonstration Mode:** Dedicated demo route (`/results/demo`) with representative ReID matches for college project presentations without contaminating real database results.
 
 ---
 
@@ -24,14 +27,14 @@ frontend/
 │   ├── components/
 │   │   ├── Navbar.jsx           # Sticky navigation header with status indicators
 │   │   ├── FileUpload.jsx       # Reusable drag-and-drop file uploader
-│   │   ├── SearchResultCard.jsx # Match display card with score, timestamp & video metadata
+│   │   ├── SearchResultCard.jsx # Visual card with crop preview, View Frame modal & Video Player modal
 │   │   └── ProcessingStatus.jsx # Pipeline progress indicator banner
 │   ├── pages/
 │   │   ├── HomePage.jsx         # Landing page with project highlights and CTA
 │   │   ├── SearchPage.jsx       # Target upload + surveillance video upload view
-│   │   └── ResultsPage.jsx      # Similarity search results dashboard
+│   │   └── ResultsPage.jsx      # Similarity search results dashboard with retry handling
 │   ├── services/
-│   │   └── api.js               # Axios REST client with fallback presentation dataset
+│   │   └── api.js               # Axios REST client with 300s timeouts & dedicated demo dataset
 │   ├── App.jsx                  # React Router configuration
 │   ├── App.css                  # Component styling & layouts
 │   ├── index.css                # CSS variables, dark theme reset & typography

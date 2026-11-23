@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8000/api';
+export const BACKEND_URL = 'http://localhost:8000';
+const API_BASE_URL = `${BACKEND_URL}/api`;
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -8,12 +9,13 @@ const apiClient = axios.create({
 });
 
 export const videoApi = {
-  // Upload a video file
+  // Upload a video file (extended 300s timeout for video upload & AI extraction)
   uploadVideo: async (file, onUploadProgress) => {
     const formData = new FormData();
     formData.append('file', file);
     return apiClient.post('/videos/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300000,
       onUploadProgress,
     });
   },
@@ -30,12 +32,16 @@ export const videoApi = {
 };
 
 export const searchApi = {
-  // Submit a reference image for person search
-  createSearch: async (referenceImageFile) => {
+  // Submit a reference image for person search (extended 300s timeout for OSNet query processing)
+  createSearch: async (referenceImageFile, videoId = null) => {
     const formData = new FormData();
     formData.append('reference_image', referenceImageFile);
+    if (videoId) {
+      formData.append('video_id', videoId);
+    }
     return apiClient.post('/search', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300000,
     });
   },
 

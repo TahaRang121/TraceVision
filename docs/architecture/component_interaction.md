@@ -70,13 +70,19 @@ sequenceDiagram
     API->>PG: INSERT search_results & query detected_persons metadata
     API-->>FE: 200 OK {search_id, matches: [...]}
 
-    Note over User,QD: ━━━ PHASE 4: Results Display ━━━
+    Note over User,QD: ━━━ PHASE 4: Visual Results & Media Inspection ━━━
 
-    FE-->>User: Display results gallery with timestamps & similarity scores
-    User->>FE: Select a match to inspect
-    FE->>API: GET /api/search/{search_id}/results
-    API-->>FE: Match details (video, timestamps, bboxes, score)
-    FE-->>User: Play video at matched timestamp with bbox overlay
+    FE-->>User: Display results gallery with dynamic person crop previews
+    User->>FE: Select "View Frame" on a match
+    FE->>API: GET /api/videos/{video_id}/frame?crop=false&bbox=...
+    API->>FS: Seek in video & draw bounding box + track ID (OpenCV)
+    API-->>FE: 200 OK (image/jpeg)
+    FE-->>User: Render high-resolution annotated CCTV frame modal
+
+    User->>FE: Select "Play Video" on a match
+    FE->>API: GET /static/uploads/videos/{filename} (HTTP Range: bytes=...)
+    API-->>FE: 206 Partial Content (Video chunk)
+    FE-->>User: Play video at matched timestamp with in-browser timeline seeking
 ```
 
 ---
@@ -85,19 +91,20 @@ sequenceDiagram
 
 ### 3.1 Frontend ↔ Backend (REST API)
 
-The React frontend communicates with FastAPI exclusively through a REST API over HTTP/HTTPS. All request/response bodies use JSON, except file uploads which use `multipart/form-data`.
+The React frontend communicates with FastAPI exclusively through a REST API over HTTP/HTTPS. All request/response bodies use JSON, except file uploads which use `multipart/form-data`, dynamic media extraction which returns `image/jpeg`, and video streaming which serves `video/mp4`.
 
 | Endpoint | Method | Purpose | Request | Response |
 |---|---|---|---|---|
 | `/api/videos/upload` | POST | Upload video file for processing | `multipart/form-data` (`file`) | `{job_id, video_id, status}` |
 | `/api/videos` | GET | List all uploaded videos | — | `{videos: [...]}` |
 | `/api/videos/{video_id}` | GET | Retrieve metadata for a specific video | — | Video metadata record |
+| `/api/videos/{video_id}/frame` | GET | On-demand person crop or annotated frame extraction | Query: `timestamp`, `frame_number`, `bbox`, `track_id`, `crop` | `image/jpeg` binary |
+| `/static/uploads/videos/{filename}` | GET | Direct video streaming with HTTP Range support for seeking | `Range: bytes=start-end` | `206 Partial Content` (`video/mp4`) |
 | `/api/jobs` | GET | List all processing jobs | — | `{jobs: [...]}` |
 | `/api/jobs/{job_id}` | GET | Poll background processing status | — | `{job_id, status, frames_processed, persons_detected}` |
-| `/api/search` | POST | Upload reference image and start search | `multipart/form-data` (`file`) | `{search_id, status}` |
+| `/api/search` | POST | Upload reference image and start search (optional video_id) | `multipart/form-data` (`reference_image`, `video_id`) | `{search_id, status}` |
 | `/api/search/{search_id}` | GET | Poll search request status | — | `{search_id, status}` |
-| `/api/search/{search_id}/results` | GET | Retrieve ranked match results | — | `{search_id, matches: [...]}` |
-| `/api/videos/{video_id}/stream` | GET | Stream video for playback in UI | Range header (optional) | Video stream (`video/mp4`) |
+| `/api/search/{search_id}/results` | GET | Retrieve ranked match results with media URLs (crop, frame, video) | — | `{search_id, matches: [...]}` |
 
 ### 3.2 Backend ↔ AI Engine (Python Module Calls)
 

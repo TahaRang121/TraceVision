@@ -32,8 +32,11 @@ The resulting appearance embeddings are indexed in **Qdrant**, a dedicated vecto
 - **Persistent Trajectory Tracking:** ByteTrack multi-object tracking maintains unique identities across temporary occlusions and crowded scenes.
 - **Deep Appearance Re-Identification:** OSNet (`osnet_x1_0`) extracts robust 512-dimensional embeddings invariant to perspective, scale, and lighting.
 - **Sub-Second Vector Search:** Qdrant vector database delivers approximate nearest neighbor (ANN) retrieval using Cosine similarity.
+- **Dynamic On-Demand Visual Media:** Dynamic person crop images and full annotated CCTV frames generated on-the-fly via OpenCV without duplicating files on disk.
+- **In-Browser Video Playback:** Interactive video modal with instant seeking to matched timestamps (`#t=timestamp`) powered by HTTP Range request streaming (`206 Partial Content`).
+- **Scoped Video Filtering:** Search can be targeted to a specific surveillance feed (`video_id`) or executed globally across all indexed cameras.
 - **Structured Metadata Persistence:** PostgreSQL relational schema tracks jobs, video properties, and detection intervals with ACID reliability.
-- **Forensic UI Dashboard:** Dark-mode React web console with drag-and-drop uploads, progress feedback, and ranked match cards with timestamps.
+- **Forensic UI Dashboard:** Dark-mode React web console with drag-and-drop uploads, progress feedback, visual crop cards, annotated frame inspector, and video playback modals.
 
 ---
 
@@ -160,9 +163,10 @@ For complete technical diagrams and architectural specifications, see:
 | **Database Design** | ✅ Completed | PostgreSQL `schema.sql`, ER diagram, and Qdrant collection ready. |
 | **Architecture Docs** | ✅ Completed | 4 comprehensive architecture diagrams and technical specifications. |
 | **AI Integration Engine** | ✅ Completed | OSNet 512-dim extractor, Qdrant store, `VideoProcessor` pipeline. |
-| **Backend API Service** | ✅ Completed | FastAPI routes for `/videos`, `/search`, `/jobs` with OpenCV metadata & DB persistence. |
-| **Frontend Web App** | ✅ Completed | React SPA with dark theme, drag-and-drop, and demo presentation mode. |
+| **Backend API Service** | ✅ Completed | FastAPI routes for `/videos`, `/search`, `/jobs`, dynamic media extraction (`/videos/{id}/frame`), and static video streaming. |
+| **Frontend Web App** | ✅ Completed | React SPA with visual crop cards, annotated frame modal, HTML5 video player modal, and explicit retry error handling. |
 | **End-to-End Live Hookup** | ✅ Completed | Fully verified live ingestion, YOLOX-ByteTrack-OSNet pipeline, and Qdrant cosine search (`verify_e2e_full.py`). |
+| **Dynamic Media Extraction** | ✅ Completed | On-demand person crop & annotated CCTV frame rendering via OpenCV; HTTP Range streaming for video seeking. |
 | **Docker Containerization** | ✅ Completed | Multi-container stack (Nginx frontend, FastAPI AI backend, PostgreSQL, Qdrant) via `docker-compose.yml`. |
 
 ---

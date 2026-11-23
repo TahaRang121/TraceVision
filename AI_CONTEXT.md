@@ -26,8 +26,8 @@ TraceVision is an automated AI platform for forensic video analytics and person 
 4. Extracts 512-dimensional appearance feature embeddings per detected track using **OSNet** (`osnet_x1_0`).
 5. Stores embeddings and bounding box payloads in **Qdrant Vector Database**.
 6. Maintains user, video, job, and track metadata in **PostgreSQL**.
-7. Converts the query reference image into a 512-dim embedding and runs **Cosine Similarity Search** in Qdrant.
-8. Displays ranked match appearances with exact video filenames, playback timestamps, and bounding box coordinates in a **React.js** web interface.
+7. Converts the query reference image into a 512-dim embedding and runs **Cosine Similarity Search** in Qdrant (with optional `video_id` scoping).
+8. Renders ranked match appearances in a **React.js** web interface with dynamic person crop images, an interactive annotated CCTV frame inspector, and an in-browser HTML5 video player seeking to the matched timestamp via HTTP Range requests.
 
 ---
 
@@ -128,19 +128,32 @@ sequenceDiagram
     AI->>PG: UPDATE processing_jobs (status='completed')
 
     Note over Operator,UI: Phase 2: Person Search & Re-Identification
-    Operator->>UI: Uploads target reference photo & clicks "Launch Search"
-    UI->>API: POST /api/search (reference_image)
+    Operator->>UI: Uploads target reference photo (optional: select specific video) & clicks "Launch Search"
+    UI->>API: POST /api/search (reference_image, optional video_id)
     API->>FS: Save photo to uploads/references/
     API->>PG: INSERT INTO search_requests (status='pending')
-    API->>AI: QueryProcessor.search_person(reference_image)
+    API->>AI: QueryProcessor.search_person(reference_image, video_ids)
     AI->>AI: OSNet extracts 512-dim query embedding
-    AI->>QD: Search person_embeddings (vector, threshold=0.60, limit=20)
+    AI->>QD: Search person_embeddings (vector, threshold=0.30, limit=20)
     QD-->>AI: Return matching point IDs, similarity scores & payloads
     AI-->>API: Ranked match list
-    API->>PG: INSERT INTO search_results (rank, similarity_score, matched_timestamp)
+    API->>PG: Exclude orphan points & INSERT INTO search_results
     API->>PG: UPDATE search_requests (status='completed')
-    API-->>UI: Return SearchResultsListResponse JSON
-    UI-->>Operator: Display ranked match cards with video name, score & timestamps
+    API-->>UI: Return SearchResultsListResponse JSON (includes crop_url, frame_url, video_url)
+    UI-->>Operator: Display ranked match cards with dynamic person crop previews
+
+    Note over Operator,UI: Phase 3: Visual Inspection & Video Playback
+    opt Operator clicks "View Frame"
+        UI->>API: GET /api/videos/{video_id}/frame?crop=false&bbox=...
+        API->>FS: Seek in original video & draw bounding box (OpenCV)
+        API-->>UI: 200 OK (image/jpeg)
+        UI-->>Operator: Render full-resolution annotated CCTV frame modal
+    end
+    opt Operator clicks "Play Video"
+        UI->>API: GET /static/uploads/videos/{filename} (HTTP Range: bytes=...)
+        API-->>UI: 206 Partial Content (Stream segment)
+        UI-->>Operator: In-browser HTML5 video player plays at matched timestamp (~1s context)
+    end
 ```
 
 ---
@@ -337,14 +350,14 @@ F:\TraceVision-POCs/
 │   │   │   └── schemas.py            # Pydantic v2 validation & response schemas
 │   │   ├── routes/
 │   │   │   ├── __init__.py
-│   │   │   ├── videos.py             # POST /api/videos/upload, GET /api/videos, GET /api/videos/{id}
-│   │   │   ├── search.py             # POST /api/search, GET /api/search/{id}, GET /api/search/{id}/results
+│   │   │   ├── videos.py             # POST /api/videos/upload, GET /api/videos, GET /api/videos/{id}, GET /api/videos/{id}/frame
+│   │   │   ├── search.py             # POST /api/search (optional video_id), GET /api/search/{id}, GET /api/search/{id}/results
 │   │   │   └── jobs.py               # GET /api/jobs, GET /api/jobs/{id}
 │   │   └── services/
 │   │       ├── __init__.py
 │   │       ├── video_service.py      # File upload handling & OpenCV video metadata extraction
-│   │       ├── search_service.py     # Search request coordinator & results assembler
-│   │       └── processing_service.py # Job status tracker & AI pipeline trigger interface
+│   │       ├── search_service.py     # Search request coordinator, Qdrant scoped/global search & dynamic URL builder
+│   │       └── processing_service.py # Job status tracker & AI pipeline trigger interface (asyncio.to_thread)
 │   ├── requirements.txt              # FastAPI, Uvicorn, SQLAlchemy, Asyncpg, Pydantic, OpenCV
 │   └── README.md                     # Backend API documentation
 │
@@ -364,14 +377,14 @@ F:\TraceVision-POCs/
 │   │   ├── components/
 │   │   │   ├── Navbar.jsx            # Top navigation bar
 │   │   │   ├── FileUpload.jsx        # Drag-and-drop file uploader
-│   │   │   ├── SearchResultCard.jsx  # Match card (Rank, Score %, Video name, Frame, Timestamps)
+│   │   │   ├── SearchResultCard.jsx  # Visual card with crop preview, View Frame modal & Video Player modal
 │   │   │   └── ProcessingStatus.jsx  # Pipeline state banner
 │   │   ├── pages/
 │   │   │   ├── HomePage.jsx          # Landing page with feature highlights & CTA
 │   │   │   ├── SearchPage.jsx        # Reference photo upload + video upload console
-│   │   │   └── ResultsPage.jsx       # Ranked results grid with presentation fallback
+│   │   │   └── ResultsPage.jsx       # Ranked results grid with explicit error handling & retry
 │   │   ├── services/
-│   │   │   └── api.js                # Axios API client with presentation mock data
+│   │   │   └── api.js                # Axios API client with 300s timeouts, BACKEND_URL, and dedicated demo dataset
 │   │   ├── App.jsx                   # React Router definition
 │   │   ├── App.css                   # Layout and component dark styling
 │   │   ├── index.css                 # Base theme variables & reset
@@ -437,9 +450,15 @@ F:\TraceVision-POCs/
   - `POST /api/videos/upload`: Multipart upload, OpenCV metadata extraction, creates `videos` and `processing_jobs` records.
   - `GET /api/videos`: Returns list of uploaded videos.
   - `GET /api/videos/{video_id}`: Returns video metadata.
-  - `POST /api/search`: Multipart upload of reference image, creates `search_requests`.
+  - `GET /api/videos/{video_id}/frame`: On-demand dynamic frame extraction & crop generation.
+    - Query parameters: `timestamp`, `frame_number`, `bbox`, `track_id`, `crop`.
+    - Path traversal protection ensures security within `uploads/`.
+    - Returns `image/jpeg` directly to the client without duplicating files on disk.
+    - Executed in a threadpool (`asyncio.to_thread`) to maintain async event loop responsiveness.
+  - `GET /static/uploads/videos/{filename}`: Static video streaming with HTTP Range support (`206 Partial Content`) for browser timeline seeking.
+  - `POST /api/search`: Multipart upload of reference image, optional `video_id` form field for scoping vector queries to a specific camera.
   - `GET /api/search/{search_id}`: Polls search status.
-  - `GET /api/search/{search_id}/results`: Returns ranked matches with video details and bounding boxes.
+  - `GET /api/search/{search_id}/results`: Returns ranked matches with video details, bounding boxes, and dynamic media URLs (`crop_url`, `frame_url`, `video_url`). Automatically excludes orphan records referencing missing video files.
   - `GET /api/jobs`: Lists background video processing jobs.
   - `GET /api/jobs/{job_id}`: Returns progress status of a job.
 - **Config (`app/config.py`):** Pydantic `BaseSettings` reading environment variables with defaults for local development.
@@ -455,8 +474,13 @@ F:\TraceVision-POCs/
   - Drag-and-drop file uploader with size computation.
   - Reference photo preview.
   - Real-time job status banner (`ProcessingStatus.jsx`).
-  - Match cards with rank badges, similarity score percentages, track IDs, frame numbers, and bounding box coordinates (`SearchResultCard.jsx`).
-  - Presentation mode fallback (`getPresentationMockResults`) ensuring smooth, resilient college presentations even if the backend is running offline.
+  - Visual match cards (`SearchResultCard.jsx`):
+    - On-demand cropped target person thumbnail with loading skeleton and SVG fallback.
+    - Match rank badge, similarity score percentage, exact timestamp, and detection confidence.
+    - **View Frame Modal:** Displays the full-resolution annotated CCTV frame with emerald bounding box and `Track #{id}` badge.
+    - **Play Video Modal:** Interactive in-browser HTML5 video player with context seeking ($\approx 1\text{s}$ prior to match timestamp).
+  - Explicit error handling in `ResultsPage.jsx` with error banner and "Retry Query" action (no silent mock fallback).
+  - Dedicated demonstration mode accessible via `/results/demo` for presentation resilience.
 
 ---
 
@@ -577,3 +601,4 @@ Whenever an AI assistant modifies the codebase in future sessions, follow this p
 | **2026-11-21** | `v1.1.0` | Taha Rangwala | Hooked up live end-to-end AI pipeline (VideoProcessor track statistics, ProcessingService DB persistence, SearchService live query re-id), adjusted PostgreSQL schema and SQLAlchemy models for flexible references, added complete Docker containerization (multi-stage frontend Nginx proxy, backend AI container, docker-compose orchestration), and verified full test suites (`verify_e2e_full.py`, `test_backend_api.py`). | `ai-engine/pipeline/video_processor.py`, `backend/`, `database/postgres/schema.sql`, `docker-compose.yml`, `frontend/`, `scripts/`, `AI_CONTEXT.md`, `README.md` |
 | **2026-11-23** | `v1.2.0` | Taha Rangwala | Completed Phase 1 cleanup (removed unused upstream ByteTrack demo media, duplicate outputs, and temporary build caches) and Phase 2 model weights consolidation (verified SHA256 hashes, unified YOLOX-Nano weights to canonical path `person-detection/models/yolox_nano.pth`, and updated path resolution in detect.py and video_processor.py). | `person-detection/detect.py`, `ai-engine/pipeline/video_processor.py`, `person-tracking/`, `AI_CONTEXT.md`, `README.md` |
 | **2026-11-23** | `v1.2.1` | Antigravity | Synchronized architecture specifications and Mermaid diagrams across `docs/architecture/` (system architecture, component interaction, data flow, AI processing pipeline) and component READMEs (`person-detection`, `ai-engine`, `backend`) to match the post-cleanup codebase, canonical model locations, real PostgreSQL schemas, and exact REST API routes. | `docs/architecture/*`, `person-detection/README.md`, `ai-engine/README.md`, `backend/README.md`, `AI_CONTEXT.md` |
+| **2026-11-23** | `v1.3.0` | Antigravity | Implemented complete visual search results experience: added on-demand dynamic frame & person crop extraction (`GET /api/videos/{id}/frame`), HTTP Range video streaming on static uploads, Qdrant scoped camera search (`video_id`), orphan video reference exclusion, frontend dynamic person crop display, View Frame modal (annotated bounding box & track ID), Play Video modal (context seeking), and explicit query error retry handling. | `backend/app/routes/videos.py`, `backend/app/routes/search.py`, `backend/app/schemas/schemas.py`, `backend/app/services/search_service.py`, `frontend/src/components/SearchResultCard.jsx`, `frontend/src/pages/ResultsPage.jsx`, `frontend/src/services/api.js`, `README.md`, `AI_CONTEXT.md` |
