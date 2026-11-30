@@ -1,7 +1,7 @@
 """
 Hugging Face Spaces (Gradio + ZeroGPU) entrypoint for TraceVision FastAPI + AI Backend.
-Hooks TraceVision FastAPI routers, CORS, and static uploads into Gradio's App.create_app
-before demo.launch() starts Uvicorn, so ZeroGPU's @spaces.GPU check and all /api/* routes work together.
+Uses an ASGI dispatch middleware on Gradio's FastAPI app so /api/*, /static/uploads/*,
+and /docs go directly to TraceVision's FastAPI app while Gradio + ZeroGPU run natively.
 """
 
 import asyncio
@@ -21,13 +21,10 @@ for p in (
 
 import gradio as gr
 import gradio.routes
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Receive, Scope, Send
 from app.config import settings
 from app.database.init_db import init_db
-from app.routes.videos import router as videos_router
-from app.routes.search import router as search_router
-from app.routes.jobs import router as jobs_router
+from app.main import app as tracevision_api
 
 try:
     import spaces
@@ -38,6 +35,25 @@ try:
 except ImportError:
     def gpu_status():
         return "TraceVision CPU Ready"
+
+
+class TraceVisionDispatchMiddleware:
+    """Route TraceVision API & static upload requests to FastAPI before Gradio handles /."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            path = scope.get("path", "")
+            if (
+                path.startswith("/api")
+                or path.startswith("/static/uploads")
+                or path in ("/docs", "/openapi.json", "/redoc")
+            ):
+                await tracevision_api(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 async def _startup_init():
@@ -68,40 +84,9 @@ if __name__ == "__main__":
     orig_create_app = gr.routes.App.create_app
 
     def custom_create_app(blocks, *args, **kwargs):
-        fastapi_app = orig_create_app(blocks, *args, **kwargs)
-        existing_len = len(fastapi_app.router.routes)
-
-        fastapi_app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.CORS_ORIGINS,
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
-
-        fastapi_app.include_router(videos_router, prefix="/api")
-        fastapi_app.include_router(search_router, prefix="/api")
-        fastapi_app.include_router(jobs_router, prefix="/api")
-
-        if os.path.exists(settings.UPLOAD_DIR):
-            fastapi_app.mount(
-                "/static/uploads",
-                StaticFiles(directory=settings.UPLOAD_DIR),
-                name="uploads",
-            )
-
-        @fastapi_app.get("/api/health", tags=["Health"])
-        async def health_check():
-            return {
-                "status": "healthy",
-                "database": "configured",
-                "qdrant": settings.QDRANT_URL or f"{settings.QDRANT_HOST}:{settings.QDRANT_PORT}",
-                "upload_dir": settings.UPLOAD_DIR,
-            }
-
-        new_routes = fastapi_app.router.routes[existing_len:]
-        fastapi_app.router.routes = new_routes + fastapi_app.router.routes[:existing_len]
-        return fastapi_app
+        gradio_app = orig_create_app(blocks, *args, **kwargs)
+        gradio_app.add_middleware(TraceVisionDispatchMiddleware)
+        return gradio_app
 
     gr.routes.App.create_app = custom_create_app
     demo.launch(server_name="0.0.0.0")
