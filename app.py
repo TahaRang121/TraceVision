@@ -80,6 +80,7 @@ def gpu_status() -> str:
     return "TraceVision ZeroGPU Ready"
 
 
+@app.on_event("startup")
 async def _startup_init():
     try:
         await init_db()
@@ -89,5 +90,4 @@ async def _startup_init():
 
 
 if __name__ == "__main__":
-    asyncio.run(_startup_init())
     app.launch()
