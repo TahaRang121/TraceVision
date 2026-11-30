@@ -1,7 +1,7 @@
 """
 Hugging Face Spaces (Gradio + ZeroGPU) entrypoint for TraceVision FastAPI + AI Backend.
-Boots Gradio via demo.launch() so ZeroGPU's @spaces.GPU startup check succeeds,
-and attaches all TraceVision FastAPI /api/* and /static/uploads routes to demo.app.
+Hooks TraceVision FastAPI routers, CORS, and static uploads into Gradio's App.create_app
+before demo.launch() starts Uvicorn, so ZeroGPU's @spaces.GPU check and all /api/* routes work together.
 """
 
 import asyncio
@@ -20,6 +20,8 @@ for p in (
         sys.path.insert(0, str(p))
 
 import gradio as gr
+import gradio.routes
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database.init_db import init_db
@@ -62,34 +64,44 @@ with gr.Blocks(title="TraceVision API") as demo:
 
 if __name__ == "__main__":
     asyncio.run(_startup_init())
-    demo.launch(server_name="0.0.0.0", prevent_thread_lock=True)
 
-    # Attach TraceVision REST API & static uploads to Gradio's FastAPI app
-    fastapi_app = demo.app
-    existing_len = len(fastapi_app.router.routes)
+    orig_create_app = gr.routes.App.create_app
 
-    fastapi_app.include_router(videos_router, prefix="/api")
-    fastapi_app.include_router(search_router, prefix="/api")
-    fastapi_app.include_router(jobs_router, prefix="/api")
+    def custom_create_app(blocks, *args, **kwargs):
+        fastapi_app = orig_create_app(blocks, *args, **kwargs)
+        existing_len = len(fastapi_app.router.routes)
 
-    if os.path.exists(settings.UPLOAD_DIR):
-        fastapi_app.mount(
-            "/static/uploads",
-            StaticFiles(directory=settings.UPLOAD_DIR),
-            name="uploads",
+        fastapi_app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.CORS_ORIGINS,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
         )
 
-    @fastapi_app.get("/api/health", tags=["Health"])
-    async def health_check():
-        return {
-            "status": "healthy",
-            "database": "configured",
-            "qdrant": settings.QDRANT_URL or f"{settings.QDRANT_HOST}:{settings.QDRANT_PORT}",
-            "upload_dir": settings.UPLOAD_DIR,
-        }
+        fastapi_app.include_router(videos_router, prefix="/api")
+        fastapi_app.include_router(search_router, prefix="/api")
+        fastapi_app.include_router(jobs_router, prefix="/api")
 
-    # Ensure FastAPI /api/* and /static/uploads/* match before Gradio's catch-all route
-    new_routes = fastapi_app.router.routes[existing_len:]
-    fastapi_app.router.routes = new_routes + fastapi_app.router.routes[:existing_len]
+        if os.path.exists(settings.UPLOAD_DIR):
+            fastapi_app.mount(
+                "/static/uploads",
+                StaticFiles(directory=settings.UPLOAD_DIR),
+                name="uploads",
+            )
 
-    demo.block_thread()
+        @fastapi_app.get("/api/health", tags=["Health"])
+        async def health_check():
+            return {
+                "status": "healthy",
+                "database": "configured",
+                "qdrant": settings.QDRANT_URL or f"{settings.QDRANT_HOST}:{settings.QDRANT_PORT}",
+                "upload_dir": settings.UPLOAD_DIR,
+            }
+
+        new_routes = fastapi_app.router.routes[existing_len:]
+        fastapi_app.router.routes = new_routes + fastapi_app.router.routes[:existing_len]
+        return fastapi_app
+
+    gr.routes.App.create_app = custom_create_app
+    demo.launch(server_name="0.0.0.0")
