@@ -38,12 +38,15 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL", mode="before")
     @classmethod
     def normalize_database_url(cls, v: str) -> str:
-        """Ensure PostgreSQL URLs use the asyncpg driver for SQLAlchemy async."""
+        """Ensure PostgreSQL URLs use the asyncpg driver and asyncpg-compatible SSL params."""
         if isinstance(v, str):
             if v.startswith("postgres://"):
-                return v.replace("postgres://", "postgresql+asyncpg://", 1)
-            if v.startswith("postgresql://") and "+asyncpg" not in v:
-                return v.replace("postgresql://", "postgresql+asyncpg://", 1)
+                v = v.replace("postgres://", "postgresql+asyncpg://", 1)
+            elif v.startswith("postgresql://") and "+asyncpg" not in v:
+                v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
+            # asyncpg uses 'ssl=require' instead of libpq's 'sslmode=require' and does not support 'channel_binding'
+            v = v.replace("sslmode=require", "ssl=require")
+            v = v.replace("&channel_binding=require", "").replace("?channel_binding=require&", "?").replace("?channel_binding=require", "")
         return v
 
     @field_validator("CORS_ORIGINS", mode="before")
