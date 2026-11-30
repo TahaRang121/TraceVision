@@ -66,6 +66,8 @@ if __name__ == "__main__":
 
     # Attach TraceVision REST API & static uploads to Gradio's FastAPI app
     fastapi_app = demo.app
+    existing_len = len(fastapi_app.router.routes)
+
     fastapi_app.include_router(videos_router, prefix="/api")
     fastapi_app.include_router(search_router, prefix="/api")
     fastapi_app.include_router(jobs_router, prefix="/api")
@@ -85,5 +87,9 @@ if __name__ == "__main__":
             "qdrant": settings.QDRANT_URL or f"{settings.QDRANT_HOST}:{settings.QDRANT_PORT}",
             "upload_dir": settings.UPLOAD_DIR,
         }
+
+    # Ensure FastAPI /api/* and /static/uploads/* match before Gradio's catch-all route
+    new_routes = fastapi_app.router.routes[existing_len:]
+    fastapi_app.router.routes = new_routes + fastapi_app.router.routes[:existing_len]
 
     demo.block_thread()
