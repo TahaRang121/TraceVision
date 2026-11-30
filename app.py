@@ -21,6 +21,15 @@ import gradio as gr
 import uvicorn
 from app.main import app as fastapi_app
 
+try:
+    import spaces
+
+    @spaces.GPU
+    def gpu_status():
+        return "TraceVision GPU Ready"
+except ImportError:
+    pass
+
 with gr.Blocks(title="TraceVision API") as demo:
     gr.Markdown(
         "# TraceVision AI Backend\n"
