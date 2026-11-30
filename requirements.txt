@@ -22,4 +22,7 @@ lap
 scikit-image
 tqdm
 Pillow
+pycocotools
+motmetrics
+filterpy
 gradio>=4.0.0
