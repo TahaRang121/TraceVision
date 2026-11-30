@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: tracevision-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    plan: standard
+    healthCheckPath: /api/health
+    disk:
+      name: tracevision-uploads
+      mountPath: /workspace/uploads
+      sizeGB: 10
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tracevision-db
+          property: connectionString
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: QDRANT_COLLECTION
+        value: person_embeddings
+      - key: UPLOAD_DIR
+        value: /workspace/uploads
+      - key: CORS_ORIGINS
+        sync: false
+
+databases:
+  - name: tracevision-db
+    plan: free
+    databaseName: tracevision
+    user: tracevision

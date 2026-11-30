@@ -57,6 +57,8 @@ class EmbeddingStoreConfig:
 
     host: str = "localhost"
     port: int = 6333
+    url: Optional[str] = None
+    api_key: Optional[str] = None
     collection_name: str = "person_embeddings"
 
 

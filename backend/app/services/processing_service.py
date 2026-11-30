@@ -19,6 +19,7 @@ from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from app.config import settings
 from app.models.models import ProcessingJob, DetectedPerson
 from app.database.session import async_session
 
@@ -28,6 +29,7 @@ AI_ENGINE_DIR = ROOT_DIR / "ai-engine"
 if str(AI_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(AI_ENGINE_DIR))
 
+from embeddings.embedding_store import EmbeddingStore
 from pipeline.video_processor import VideoProcessor
 
 logger = logging.getLogger(__name__)
@@ -42,7 +44,14 @@ class ProcessingService:
     def get_video_processor(cls) -> VideoProcessor:
         """Singleton accessor for VideoProcessor."""
         if cls._video_processor is None:
-            cls._video_processor = VideoProcessor()
+            store = EmbeddingStore(
+                host=settings.QDRANT_HOST,
+                port=settings.QDRANT_PORT,
+                collection_name=settings.QDRANT_COLLECTION,
+                url=settings.QDRANT_URL,
+                api_key=settings.QDRANT_API_KEY,
+            )
+            cls._video_processor = VideoProcessor(embedding_store=store)
         return cls._video_processor
 
     @staticmethod

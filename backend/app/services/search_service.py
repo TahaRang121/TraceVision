@@ -29,6 +29,7 @@ AI_ENGINE_DIR = ROOT_DIR / "ai-engine"
 if str(AI_ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(AI_ENGINE_DIR))
 
+from embeddings.embedding_store import EmbeddingStore
 from pipeline.query_processor import QueryProcessor
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,14 @@ class SearchService:
     def get_query_processor(cls) -> QueryProcessor:
         """Singleton accessor for QueryProcessor."""
         if cls._query_processor is None:
-            cls._query_processor = QueryProcessor()
+            store = EmbeddingStore(
+                host=settings.QDRANT_HOST,
+                port=settings.QDRANT_PORT,
+                collection_name=settings.QDRANT_COLLECTION,
+                url=settings.QDRANT_URL,
+                api_key=settings.QDRANT_API_KEY,
+            )
+            cls._query_processor = QueryProcessor(embedding_store=store)
         return cls._query_processor
 
     @classmethod

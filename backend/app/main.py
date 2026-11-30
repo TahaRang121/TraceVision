@@ -82,6 +82,6 @@ async def health_check():
     return {
         "status": "healthy",
         "database": "configured",
-        "qdrant": f"{settings.QDRANT_HOST}:{settings.QDRANT_PORT}",
+        "qdrant": settings.QDRANT_URL or f"{settings.QDRANT_HOST}:{settings.QDRANT_PORT}",
         "upload_dir": settings.UPLOAD_DIR,
     }

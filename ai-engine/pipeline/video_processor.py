@@ -65,6 +65,8 @@ class VideoProcessor:
             host=self.config.embedding_store.host,
             port=self.config.embedding_store.port,
             collection_name=self.config.embedding_store.collection_name,
+            url=self.config.embedding_store.url,
+            api_key=self.config.embedding_store.api_key,
         )
 
         # 2. Load YOLOX-Nano Model & Pretrained Weights

@@ -54,27 +54,39 @@ class EmbeddingStore:
         host: str = "localhost",
         port: int = 6333,
         collection_name: str = "person_embeddings",
+        url: Optional[str] = None,
+        api_key: Optional[str] = None,
     ):
         """Initialize the Qdrant client and store configuration.
 
         Args:
-            host: Qdrant server hostname.
+            host: Qdrant server hostname (used when url is not provided).
             port: Qdrant server HTTP port (default 6333).
             collection_name: Name of the Qdrant collection for person embeddings.
+            url: Full Qdrant Cloud / remote HTTPS URL (overrides host/port when set).
+            api_key: Qdrant Cloud API key (used with url).
         """
         self.host = host
         self.port = port
+        self.url = url
         self.collection_name = collection_name
         self._vector_size = 512  # OSNet embedding dimensionality
 
-        self.client = QdrantClient(host=self.host, port=self.port)
-
-        logger.info(
-            "EmbeddingStore initialized: host=%s, port=%d, collection=%s",
-            self.host,
-            self.port,
-            self.collection_name,
-        )
+        if self.url:
+            self.client = QdrantClient(url=self.url, api_key=api_key)
+            logger.info(
+                "EmbeddingStore initialized: url=%s, collection=%s",
+                self.url,
+                self.collection_name,
+            )
+        else:
+            self.client = QdrantClient(host=self.host, port=self.port)
+            logger.info(
+                "EmbeddingStore initialized: host=%s, port=%d, collection=%s",
+                self.host,
+                self.port,
+                self.collection_name,
+            )
 
     def ensure_collection(self) -> None:
         """Create the Qdrant collection if it does not already exist.
