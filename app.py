@@ -1,7 +1,7 @@
 """
-Hugging Face Spaces (Gradio + ZeroGPU) entrypoint for TraceVision FastAPI + AI Backend.
-Uses an ASGI dispatch middleware on Gradio's FastAPI app so /api/*, /static/uploads/*,
-and /docs go directly to TraceVision's FastAPI app while Gradio + ZeroGPU run natively.
+Hugging Face Spaces (Gradio 6 Server + ZeroGPU) entrypoint for TraceVision FastAPI + AI Backend.
+gradio.Server inherits directly from FastAPI and natively integrates with ZeroGPU's @spaces.GPU
+and Hugging Face Spaces port routing.
 """
 
 import asyncio
@@ -19,46 +19,68 @@ for p in (
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-import gradio as gr
-import gradio.routes
-from starlette.types import ASGIApp, Receive, Scope, Send
+from gradio import Server
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database.init_db import init_db
-from app.main import app as tracevision_api
+from app.routes.videos import router as videos_router
+from app.routes.search import router as search_router
+from app.routes.jobs import router as jobs_router
 
 try:
     import spaces
-
-    @spaces.GPU
-    def gpu_status():
-        return "TraceVision ZeroGPU Ready"
+    gpu_decorator = spaces.GPU()
 except ImportError:
-    def gpu_status():
-        return "TraceVision CPU Ready"
+    def gpu_decorator(fn):
+        return fn
+
+app = Server(title=settings.APP_TITLE, version=settings.APP_VERSION)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(videos_router, prefix="/api")
+app.include_router(search_router, prefix="/api")
+app.include_router(jobs_router, prefix="/api")
+
+os.makedirs(os.path.join(settings.UPLOAD_DIR, "videos"), exist_ok=True)
+os.makedirs(os.path.join(settings.UPLOAD_DIR, "references"), exist_ok=True)
+app.mount("/static/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
 
-class TraceVisionDispatchMiddleware:
-    """Route TraceVision API & static upload requests to FastAPI before Gradio handles /."""
+@app.get("/", tags=["Health"])
+async def root():
+    return {
+        "status": "online",
+        "app": settings.APP_TITLE,
+        "version": settings.APP_VERSION,
+        "docs_url": "/docs",
+    }
 
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            path = scope.get("path", "")
-            if (
-                path.startswith("/api")
-                or path.startswith("/static/uploads")
-                or path in ("/docs", "/openapi.json", "/redoc")
-            ):
-                await tracevision_api(scope, receive, send)
-                return
-        await self.app(scope, receive, send)
+@app.get("/api/health", tags=["Health"])
+async def health_check():
+    return {
+        "status": "healthy",
+        "database": "configured",
+        "qdrant": settings.QDRANT_URL or f"{settings.QDRANT_HOST}:{settings.QDRANT_PORT}",
+        "upload_dir": settings.UPLOAD_DIR,
+    }
+
+
+@app.api(name="gpu_status")
+@gpu_decorator
+def gpu_status() -> str:
+    return "TraceVision ZeroGPU Ready"
 
 
 async def _startup_init():
-    os.makedirs(os.path.join(settings.UPLOAD_DIR, "videos"), exist_ok=True)
-    os.makedirs(os.path.join(settings.UPLOAD_DIR, "references"), exist_ok=True)
     try:
         await init_db()
         print("Connected to PostgreSQL and initialized tables.")
@@ -66,27 +88,6 @@ async def _startup_init():
         print(f"Warning: Could not connect to PostgreSQL on startup ({e}).")
 
 
-with gr.Blocks(title="TraceVision API") as demo:
-    gr.Markdown(
-        "# TraceVision AI Backend\n"
-        "FastAPI + YOLOX-Nano + ByteTrack + OSNet + Qdrant is running.\n\n"
-        "- Health: [`/api/health`](/api/health)\n"
-        "- Swagger Docs: [`/docs`](/docs)"
-    )
-    status_btn = gr.Button("Check Compute Status")
-    status_out = gr.Textbox(label="Status")
-    status_btn.click(fn=gpu_status, outputs=status_out)
-
-
 if __name__ == "__main__":
     asyncio.run(_startup_init())
-
-    orig_create_app = gr.routes.App.create_app
-
-    def custom_create_app(blocks, *args, **kwargs):
-        gradio_app = orig_create_app(blocks, *args, **kwargs)
-        gradio_app.add_middleware(TraceVisionDispatchMiddleware)
-        return gradio_app
-
-    gr.routes.App.create_app = custom_create_app
-    demo.launch(server_name="0.0.0.0")
+    app.launch()
