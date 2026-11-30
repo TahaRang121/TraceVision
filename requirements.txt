@@ -25,4 +25,5 @@ Pillow
 pycocotools
 motmetrics
 filterpy
+tensorboard
 gradio>=4.0.0
