@@ -84,9 +84,18 @@ class VideoProcessor:
             weights_path = ROOT_DIR / "person-tracking" / "models" / "yolox_nano.pth"
         if not weights_path.exists():
             weights_path = ROOT_DIR / "models" / "yolox_nano.pth"
+        if not weights_path.exists():
+            import urllib.request
+            weights_path.parent.mkdir(parents=True, exist_ok=True)
+            url = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.pth"
+            logger.info("Downloading YOLOX-Nano checkpoint from %s to %s ...", url, weights_path)
+            urllib.request.urlretrieve(url, str(weights_path))
 
         logger.info("Loading YOLOX-Nano checkpoint from: %s", weights_path)
-        checkpoint = torch.load(str(weights_path), map_location=self.device)
+        try:
+            checkpoint = torch.load(str(weights_path), map_location=self.device, weights_only=False)
+        except TypeError:
+            checkpoint = torch.load(str(weights_path), map_location=self.device)
         model.load_state_dict(checkpoint["model"])
 
         # 3. Initialize Predictor & Timer
